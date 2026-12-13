@@ -6,10 +6,17 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const port = Number(process.env.PORT) || 3000;
 
+app.get(['/admin', '/admin/'], (_req, res) => {
+  res.sendFile(path.join(__dirname, 'admin', 'index.html'));
+});
+
 app.use(express.static(__dirname));
 
 app.use((req, res) => {
   if (req.method === 'GET' && req.accepts('html')) {
+    if (req.path === '/admin' || req.path.startsWith('/admin/')) {
+      return res.sendFile(path.join(__dirname, 'admin', 'index.html'));
+    }
     return res.sendFile(path.join(__dirname, 'index.html'));
   }
   return res.status(404).end();

@@ -1,0 +1,99 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "admins": {
+      ".read": "auth != null && auth.token.email_verified === true && auth.token.email != null && root.child('admins/' + auth.uid + '/status').val() === 'active' && root.child('admins/' + auth.uid + '/role').val() === 'super_admin' && root.child('admins/' + auth.uid + '/email').isString() && root.child('admins/' + auth.uid + '/email').val().toLowerCase() === auth.token.email.toLowerCase()",
+      ".write": false,
+      "$uid": {
+        ".read": "auth != null && auth.token.email_verified === true && auth.token.email != null && ((auth.uid === $uid && data.child('email').isString() && data.child('email').val().toLowerCase() === auth.token.email.toLowerCase()) || (root.child('admins/' + auth.uid + '/status').val() === 'active' && root.child('admins/' + auth.uid + '/role').val() === 'super_admin' && root.child('admins/' + auth.uid + '/email').isString() && root.child('admins/' + auth.uid + '/email').val().toLowerCase() === auth.token.email.toLowerCase()))",
+        ".write": "auth != null && auth.token.email_verified === true && auth.token.email != null && root.child('admins/' + auth.uid + '/status').val() === 'active' && root.child('admins/' + auth.uid + '/role').val() === 'super_admin' && root.child('admins/' + auth.uid + '/email').isString() && root.child('admins/' + auth.uid + '/email').val().toLowerCase() === auth.token.email.toLowerCase() && ($uid !== auth.uid || (newData.exists() && newData.child('role').val() === 'super_admin' && newData.child('status').val() === 'active'))",
+        ".validate": "!newData.exists() || (newData.hasChildren(['email', 'role', 'status', 'createdAt']) && newData.child('email').isString() && newData.child('email').val().contains('@') && (newData.child('role').val() === 'admin' || newData.child('role').val() === 'super_admin') && (newData.child('status').val() === 'active' || newData.child('status').val() === 'disabled') && newData.child('createdAt').isNumber() && !newData.hasChild('token') && !newData.hasChild('password') && !newData.hasChild('secret'))"
+      }
+    },
+    "system": {
+      ".read": false,
+      ".write": false,
+      "settings": {
+        ".read": true,
+        ".write": "auth != null && auth.token.email_verified === true && auth.token.email != null && root.child('admins/' + auth.uid + '/status').val() === 'active' && root.child('admins/' + auth.uid + '/role').val() === 'super_admin' && root.child('admins/' + auth.uid + '/email').isString() && root.child('admins/' + auth.uid + '/email').val().toLowerCase() === auth.token.email.toLowerCase()",
+        ".validate": "newData.hasChildren(['githubOAuthEnabled', 'classicTokenEnabled', 'registrationEnabled', 'manualApprovalEnabled']) && newData.child('githubOAuthEnabled').isBoolean() && newData.child('classicTokenEnabled').isBoolean() && newData.child('registrationEnabled').isBoolean() && newData.child('manualApprovalEnabled').isBoolean() && (!newData.hasChild('googleLoginEnabled') || newData.child('googleLoginEnabled').isBoolean()) && (!newData.hasChild('maintenanceMode') || newData.child('maintenanceMode').isBoolean()) && (!newData.hasChild('maintenanceModeEnabled') || newData.child('maintenanceModeEnabled').isBoolean()) && !newData.hasChild('secret') && !newData.hasChild('clientSecret') && !newData.hasChild('token') && !newData.hasChild('privateKey')"
+      },
+      "announcements": {
+        ".read": true,
+        ".write": false,
+        "$annId": {
+          ".write": "auth != null && auth.token.email_verified === true && auth.token.email != null && root.child('admins/' + auth.uid + '/status').val() === 'active' && (root.child('admins/' + auth.uid + '/role').val() === 'admin' || root.child('admins/' + auth.uid + '/role').val() === 'super_admin') && root.child('admins/' + auth.uid + '/email').isString() && root.child('admins/' + auth.uid + '/email').val().toLowerCase() === auth.token.email.toLowerCase()",
+          ".validate": "!newData.exists() || (newData.hasChildren(['id', 'title', 'message', 'severity', 'active']) && newData.child('title').isString() && newData.child('message').isString() && (newData.child('severity').val() === 'info' || newData.child('severity').val() === 'warning' || newData.child('severity').val() === 'danger') && newData.child('active').isBoolean())"
+        }
+      },
+      "publicStats": {
+        ".read": true,
+        ".write": false,
+        "totalBuilds": {
+          ".read": true,
+          ".write": "auth != null && ((!data.exists() && newData.val() === 1) || (data.isNumber() && newData.isNumber() && newData.val() === data.val() + 1))",
+          ".validate": "newData.isNumber() && newData.val() >= 0"
+        }
+      }
+    },
+    "users": {
+      ".read": "auth != null && auth.token.email_verified === true && auth.token.email != null && root.child('admins/' + auth.uid + '/status').val() === 'active' && (root.child('admins/' + auth.uid + '/role').val() === 'admin' || root.child('admins/' + auth.uid + '/role').val() === 'super_admin') && root.child('admins/' + auth.uid + '/email').isString() && root.child('admins/' + auth.uid + '/email').val().toLowerCase() === auth.token.email.toLowerCase()",
+      ".write": false,
+      "$uid": {
+        ".read": "(auth != null && auth.uid === $uid) || (auth != null && auth.token.email_verified === true && auth.token.email != null && root.child('admins/' + auth.uid + '/status').val() === 'active' && (root.child('admins/' + auth.uid + '/role').val() === 'admin' || root.child('admins/' + auth.uid + '/role').val() === 'super_admin') && root.child('admins/' + auth.uid + '/email').isString() && root.child('admins/' + auth.uid + '/email').val().toLowerCase() === auth.token.email.toLowerCase())",
+        ".write": false,
+        "profile": {
+          ".write": "auth != null && auth.uid === $uid && !root.child('admins/' + auth.uid).exists() && (data.exists() || root.child('system/settings/registrationEnabled').val() !== false) && root.child('users/' + $uid + '/status/accountStatus').val() !== 'suspended' && root.child('users/' + $uid + '/status/accountStatus').val() !== 'rejected'",
+          ".validate": "newData.hasChildren(['createdAt']) && newData.child('createdAt').isNumber() && !newData.hasChild('role') && !newData.hasChild('status') && !newData.hasChild('accountStatus') && !newData.hasChild('approvalStatus') && !newData.hasChild('token') && !newData.hasChild('accessToken') && !newData.hasChild('pat') && !newData.hasChild('secret') && !newData.hasChild('password')"
+        },
+        "status": {
+          ".write": "(auth != null && auth.uid === $uid && !data.exists() && !root.child('admins/' + auth.uid).exists() && root.child('system/settings/registrationEnabled').val() !== false && newData.child('role').val() === 'user' && ((root.child('system/settings/manualApprovalEnabled').val() === true && newData.child('accountStatus').val() === 'pending' && newData.child('approvalStatus').val() === 'pending') || (root.child('system/settings/manualApprovalEnabled').val() !== true && newData.child('accountStatus').val() === 'active' && newData.child('approvalStatus').val() === 'approved'))) || (auth != null && auth.token.email_verified === true && auth.token.email != null && root.child('admins/' + auth.uid + '/status').val() === 'active' && (root.child('admins/' + auth.uid + '/role').val() === 'admin' || root.child('admins/' + auth.uid + '/role').val() === 'super_admin') && root.child('admins/' + auth.uid + '/email').isString() && root.child('admins/' + auth.uid + '/email').val().toLowerCase() === auth.token.email.toLowerCase())",
+          ".validate": "newData.hasChildren(['role', 'accountStatus', 'approvalStatus']) && newData.child('role').val() === 'user' && (newData.child('accountStatus').val() === 'active' || newData.child('accountStatus').val() === 'pending' || newData.child('accountStatus').val() === 'suspended' || newData.child('accountStatus').val() === 'rejected') && (newData.child('approvalStatus').val() === 'approved' || newData.child('approvalStatus').val() === 'pending' || newData.child('approvalStatus').val() === 'rejected')"
+        },
+        "connections": {
+          ".write": "auth != null && auth.uid === $uid && !root.child('admins/' + auth.uid).exists() && (data.exists() || root.child('system/settings/registrationEnabled').val() !== false) && root.child('users/' + $uid + '/status/accountStatus').val() !== 'suspended' && root.child('users/' + $uid + '/status/accountStatus').val() !== 'rejected'",
+          ".validate": "!newData.hasChild('token') && !newData.hasChild('accessToken') && !newData.hasChild('oauthAccessToken') && !newData.hasChild('refreshToken') && !newData.hasChild('pat') && !newData.hasChild('secret') && !newData.hasChild('password')"
+        },
+        "builds": {
+          "$buildId": {
+            ".write": "(auth != null && auth.uid === $uid && !root.child('admins/' + auth.uid).exists() && root.child('system/settings/maintenanceMode').val() !== true && root.child('system/settings/maintenanceModeEnabled').val() !== true && root.child('users/' + $uid + '/status/accountStatus').val() === 'active' && root.child('users/' + $uid + '/status/approvalStatus').val() === 'approved') || (auth != null && auth.token.email_verified === true && auth.token.email != null && root.child('admins/' + auth.uid + '/status').val() === 'active' && (root.child('admins/' + auth.uid + '/role').val() === 'admin' || root.child('admins/' + auth.uid + '/role').val() === 'super_admin') && root.child('admins/' + auth.uid + '/email').isString() && root.child('admins/' + auth.uid + '/email').val().toLowerCase() === auth.token.email.toLowerCase())",
+            ".validate": "!newData.exists() || (newData.hasChildren(['id', 'status']) && !newData.hasChild('token') && !newData.hasChild('accessToken') && !newData.hasChild('pat') && !newData.hasChild('secret'))"
+          }
+        },
+        "projects": {
+          "$projectId": {
+            ".write": "auth != null && auth.uid === $uid && !root.child('admins/' + auth.uid).exists() && root.child('system/settings/maintenanceMode').val() !== true && root.child('system/settings/maintenanceModeEnabled').val() !== true && root.child('users/' + $uid + '/status/accountStatus').val() === 'active' && root.child('users/' + $uid + '/status/approvalStatus').val() === 'approved'",
+            ".validate": "!newData.exists() || (newData.hasChildren(['id', 'appName']) && !newData.hasChild('token') && !newData.hasChild('accessToken') && !newData.hasChild('ghToken') && !newData.hasChild('pat') && !newData.hasChild('secret') && !newData.hasChild('password') && !newData.hasChild('role') && !newData.hasChild('status') && !newData.hasChild('approvalStatus'))"
+          }
+        }
+      }
+    },
+    "approvals": {
+      ".read": "auth != null && auth.token.email_verified === true && auth.token.email != null && root.child('admins/' + auth.uid + '/status').val() === 'active' && (root.child('admins/' + auth.uid + '/role').val() === 'admin' || root.child('admins/' + auth.uid + '/role').val() === 'super_admin') && root.child('admins/' + auth.uid + '/email').isString() && root.child('admins/' + auth.uid + '/email').val().toLowerCase() === auth.token.email.toLowerCase()",
+      ".write": false,
+      "$uid": {
+        ".read": "(auth != null && auth.uid === $uid) || (auth != null && auth.token.email_verified === true && auth.token.email != null && root.child('admins/' + auth.uid + '/status').val() === 'active' && (root.child('admins/' + auth.uid + '/role').val() === 'admin' || root.child('admins/' + auth.uid + '/role').val() === 'super_admin') && root.child('admins/' + auth.uid + '/email').isString() && root.child('admins/' + auth.uid + '/email').val().toLowerCase() === auth.token.email.toLowerCase())",
+        ".write": "(auth != null && auth.uid === $uid && !data.exists() && !root.child('admins/' + auth.uid).exists() && root.child('system/settings/registrationEnabled').val() !== false && newData.child('uid').val() === auth.uid && newData.child('status').val() === 'pending') || (auth != null && auth.token.email_verified === true && auth.token.email != null && root.child('admins/' + auth.uid + '/status').val() === 'active' && (root.child('admins/' + auth.uid + '/role').val() === 'admin' || root.child('admins/' + auth.uid + '/role').val() === 'super_admin') && root.child('admins/' + auth.uid + '/email').isString() && root.child('admins/' + auth.uid + '/email').val().toLowerCase() === auth.token.email.toLowerCase())",
+        ".validate": "!newData.exists() || (newData.hasChildren(['uid', 'status', 'requestedAt']) && (newData.child('status').val() === 'pending' || newData.child('status').val() === 'approved' || newData.child('status').val() === 'rejected') && !newData.hasChild('token') && !newData.hasChild('secret'))"
+      }
+    },
+    "builds": {
+      ".read": "auth != null && auth.token.email_verified === true && auth.token.email != null && root.child('admins/' + auth.uid + '/status').val() === 'active' && (root.child('admins/' + auth.uid + '/role').val() === 'admin' || root.child('admins/' + auth.uid + '/role').val() === 'super_admin') && root.child('admins/' + auth.uid + '/email').isString() && root.child('admins/' + auth.uid + '/email').val().toLowerCase() === auth.token.email.toLowerCase()",
+      ".write": false,
+      "$buildId": {
+        ".read": "(auth != null && data.child('uid').val() === auth.uid) || (auth != null && auth.token.email_verified === true && auth.token.email != null && root.child('admins/' + auth.uid + '/status').val() === 'active' && (root.child('admins/' + auth.uid + '/role').val() === 'admin' || root.child('admins/' + auth.uid + '/role').val() === 'super_admin') && root.child('admins/' + auth.uid + '/email').isString() && root.child('admins/' + auth.uid + '/email').val().toLowerCase() === auth.token.email.toLowerCase())",
+        ".write": "(auth != null && newData.child('uid').val() === auth.uid && (!data.exists() || data.child('uid').val() === auth.uid) && !root.child('admins/' + auth.uid).exists() && root.child('system/settings/maintenanceMode').val() !== true && root.child('system/settings/maintenanceModeEnabled').val() !== true && root.child('users/' + auth.uid + '/status/accountStatus').val() === 'active' && root.child('users/' + auth.uid + '/status/approvalStatus').val() === 'approved') || (auth != null && auth.token.email_verified === true && auth.token.email != null && root.child('admins/' + auth.uid + '/status').val() === 'active' && (root.child('admins/' + auth.uid + '/role').val() === 'admin' || root.child('admins/' + auth.uid + '/role').val() === 'super_admin') && root.child('admins/' + auth.uid + '/email').isString() && root.child('admins/' + auth.uid + '/email').val().toLowerCase() === auth.token.email.toLowerCase())",
+        ".validate": "!newData.exists() || (newData.hasChildren(['id', 'uid', 'status']) && !newData.hasChild('token') && !newData.hasChild('accessToken') && !newData.hasChild('pat') && !newData.hasChild('secret'))"
+      }
+    },
+    "adminLogs": {
+      ".read": "auth != null && auth.token.email_verified === true && auth.token.email != null && root.child('admins/' + auth.uid + '/status').val() === 'active' && (root.child('admins/' + auth.uid + '/role').val() === 'admin' || root.child('admins/' + auth.uid + '/role').val() === 'super_admin') && root.child('admins/' + auth.uid + '/email').isString() && root.child('admins/' + auth.uid + '/email').val().toLowerCase() === auth.token.email.toLowerCase()",
+      ".write": false,
+      "$logId": {
+        ".write": "auth != null && auth.token.email_verified === true && auth.token.email != null && !data.exists() && root.child('admins/' + auth.uid + '/status').val() === 'active' && (root.child('admins/' + auth.uid + '/role').val() === 'admin' || root.child('admins/' + auth.uid + '/role').val() === 'super_admin') && root.child('admins/' + auth.uid + '/email').isString() && root.child('admins/' + auth.uid + '/email').val().toLowerCase() === auth.token.email.toLowerCase()",
+        ".validate": "newData.hasChildren(['id', 'actorUid', 'actorEmail', 'action', 'createdAt']) && newData.child('actorUid').val() === auth.uid && newData.child('createdAt').isNumber() && !newData.hasChild('token') && !newData.hasChild('accessToken') && !newData.hasChild('secret') && !newData.hasChild('password')"
+      }
+    }
+  }
+}

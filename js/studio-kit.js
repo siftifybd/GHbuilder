@@ -6,7 +6,7 @@
  * 4. Tailored Privacy Policy HTML / Markdown Generator
  * 5. Mobile-ready HTML Starter Templates
  */
-import { generateProject } from './android.js?v=15';
+import { generateProject } from './android.js?v=16';
 
 /* ===================== 1. PURE JS QR GENERATOR ===================== */
 const GF_EXP = new Uint8Array(512);

@@ -186,6 +186,8 @@ export function createGitHub(token) {
     },
     listRepos: () =>
       request('/user/repos?per_page=100&sort=pushed&affiliation=owner,collaborator,organization_member'),
+    listPublicRepos: (username) =>
+      request(`/users/${encodeURIComponent(username)}/repos?per_page=100&sort=pushed`),
     listBranches: (repo) => request(`/repos/${repo}/branches?per_page=100`),
     getTree: (repo, branch) => request(`/repos/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`),
     getBlob: (repo, sha) => request(`/repos/${repo}/git/blobs/${sha}`),
@@ -246,6 +248,14 @@ export function createGitHub(token) {
         return [];
       }
     },
+    async listRunArtifacts(repo, runId) {
+      try {
+        const data = await request(`/repos/${repo}/actions/runs/${runId}/artifacts`);
+        return data.artifacts ?? [];
+      } catch {
+        return [];
+      }
+    },
     async getJobAnnotations(repo, jobId) {
       try {
         const data = await request(`/repos/${repo}/check-runs/${jobId}/annotations`);
@@ -288,6 +298,32 @@ export function createGitHub(token) {
           method: 'GET',
           headers: {
             Accept: 'application/octet-stream',
+            Authorization: `Bearer ${token}`,
+          },
+          credentials: 'omit',
+          referrerPolicy: 'no-referrer',
+        });
+      } catch (err) {
+        if (err instanceof TypeError) {
+          throw new GitHubError(0, 'CORS_ASSET_BLOCKED');
+        }
+        throw err;
+      }
+      if (!res.ok) {
+        throw await buildHttpError(res);
+      }
+      return res.blob();
+    },
+    async downloadRunArtifact(archiveDownloadUrl) {
+      const url = String(archiveDownloadUrl || '').startsWith('https://')
+        ? archiveDownloadUrl
+        : `${API}${archiveDownloadUrl}`;
+      let res;
+      try {
+        res = await fetch(url, {
+          method: 'GET',
+          headers: {
+            ...BASE_HEADERS,
             Authorization: `Bearer ${token}`,
           },
           credentials: 'omit',

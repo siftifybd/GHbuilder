@@ -28,19 +28,31 @@ test('static Cloudflare Pages build script creates verified dist/ without server
 
   const distUrl = new URL('../dist/', import.meta.url);
   assert.ok(fs.existsSync(new URL('index.html', distUrl)));
+  assert.ok(fs.existsSync(new URL('admin/index.html', distUrl)));
   assert.ok(fs.existsSync(new URL('manifest.webmanifest', distUrl)));
   assert.ok(fs.existsSync(new URL('sw.js', distUrl)));
+  assert.ok(fs.existsSync(new URL('sitemap.xml', distUrl)));
+  assert.ok(fs.existsSync(new URL('robots.txt', distUrl)));
   assert.ok(fs.existsSync(new URL('favicon.svg', distUrl)));
   assert.ok(fs.existsSync(new URL('og-image.png', distUrl)));
   assert.ok(fs.existsSync(new URL('pwa-192x192.png', distUrl)));
   assert.ok(fs.existsSync(new URL('pwa-512x512.png', distUrl)));
   assert.ok(fs.existsSync(new URL('pwa-maskable-512x512.png', distUrl)));
   assert.ok(fs.existsSync(new URL('css/styles.css', distUrl)));
+  assert.ok(fs.existsSync(new URL('css/admin.css', distUrl)));
   assert.ok(fs.existsSync(new URL('js/app.js', distUrl)));
+  assert.ok(fs.existsSync(new URL('js/admin.js', distUrl)));
+  assert.ok(fs.existsSync(new URL('js/firebase-config.js', distUrl)));
+  assert.ok(fs.existsSync(new URL('js/firebase-auth.js', distUrl)));
+  assert.ok(fs.existsSync(new URL('js/firebase-stats.js', distUrl)));
   assert.ok(fs.existsSync(new URL('template/build-apk.yml', distUrl)));
   assert.ok(fs.existsSync(new URL('_headers', distUrl)));
 
   assert.equal(fs.existsSync(new URL('server.js', distUrl)), false);
   assert.equal(fs.existsSync(new URL('package.json', distUrl)), false);
   assert.equal(fs.existsSync(new URL('tests', distUrl)), false);
+  assert.equal(fs.existsSync(new URL('functions', distUrl)), false);
+  assert.equal(fs.existsSync(new URL('scripts', distUrl)), false);
+  assert.equal(fs.existsSync(new URL('database.rules.json', distUrl)), false);
 });
+

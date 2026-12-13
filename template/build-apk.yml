@@ -721,7 +721,7 @@ jobs:
               if [ "$BUILD_VAR" = "debug" ]; then
                 flutter build apk --debug
               else
-                flutter build apk --release || flutter build apk --debug
+                flutter build apk --release
               fi
             fi
             if [ "$OUT_FMT" = "aab" ] || [ "$OUT_FMT" = "both" ]; then
@@ -888,9 +888,9 @@ jobs:
 
             if [ "$OUT_FMT" = "apk" ] || [ "$OUT_FMT" = "both" ]; then
               if [ "$HAS_KS" = "yes" ] && [ "$BUILD_VAR" != "debug" ]; then
-                run_gradle assembleRelease || run_gradle assembleDebug || run_gradle :app:assembleDebug
+                run_gradle assembleRelease || run_gradle :app:assembleRelease
               else
-                run_gradle assembleDebug || run_gradle :app:assembleDebug || run_gradle assembleRelease
+                run_gradle assembleDebug || run_gradle :app:assembleDebug
               fi
             fi
             if [ "$OUT_FMT" = "aab" ] || [ "$OUT_FMT" = "both" ]; then
@@ -919,19 +919,24 @@ jobs:
           ROOT_DIR="${{ steps.detect.outputs.root_dir }}"
           OUT_FMT="${OUTPUT_FORMAT:-apk}"
 
+          BUILD_VAR="${BUILD_VARIANT:-release}"
+
           find_artifact() {
             local ext="$1"
-            python3 - "$ext" "$TARGET" "$ROOT_DIR" << 'PYEOF'
+            python3 - "$ext" "$BUILD_VAR" "$TARGET" "$ROOT_DIR" << 'PYEOF'
           import os, sys
           ext = sys.argv[1]
+          build_var = sys.argv[2]
           cands = []
-          for base in sys.argv[2:]:
+          for base in sys.argv[3:]:
             if not base or not os.path.isdir(base):
               continue
             for dp, _, fns in os.walk(base):
               for fn in fns:
                 low = fn.lower()
                 if not low.endswith(ext) or low.endswith('-androidtest.apk') or low.endswith('-test.apk'):
+                  continue
+                if build_var != 'debug' and ('debug' in low or '/debug/' in dp.lower() or '\\debug\\' in dp.lower()):
                   continue
                 fp = os.path.join(dp, fn)
                 score = 0

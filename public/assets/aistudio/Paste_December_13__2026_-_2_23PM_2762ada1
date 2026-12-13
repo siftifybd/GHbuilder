@@ -1,0 +1,1072 @@
+BDTOOL — FINAL MASTER PROJECT UPGRADE & DEPLOYMENT PROMPT
+
+Complete Firebase System + Database-Based Admin Panel + Dual GitHub Authentication + Existing GHbuilder Feature Preservation
+
+MODE: STRICT PROJECT INSPECTION + FULL IMPLEMENTATION + SECURITY + TESTING + DEPLOYMENT
+
+You are acting as a senior full-stack developer, Firebase architect, GitHub integration engineer, Cloudflare deployment engineer, security specialist, and UI/UX designer.
+
+Your task is to inspect, upgrade, complete, test, and prepare my EXISTING BD Tool (BDTOOL) project for production.
+
+This is an existing project originally forked from GHbuilder. Do not create an unrelated application. Work directly on the supplied source code.
+
+The final application must preserve all existing working features while implementing the complete authentication, Firebase, Admin Panel, GitHub connection, user management, and system settings described below.
+
+---
+
+PART 1 — NON-NEGOTIABLE PROJECT RULES
+
+1. Inspect the complete existing project before modifying it.
+2. Preserve all existing working functionality.
+3. Do not replace the project with a demo application.
+4. Do not remove existing GitHub Classic Token functionality.
+5. Do not break existing GitHub Actions Android builds.
+6. Do not change existing repository/workspace identifiers without a compatibility migration.
+7. Do not introduce fake users, fake build results, or mock production statistics.
+8. Do not claim successful tests, deployment, or GitHub Actions runs without actual evidence.
+9. Do not expose passwords, tokens, OAuth secrets, Firebase service-account credentials, or private keys.
+10. Do not use Firebase Custom Claims for Admin roles.
+11. Do not allow users to grant themselves Admin or Super Admin access.
+12. Do not make security depend only on frontend visibility or route hiding.
+13. Keep the existing BDTOOL branding and improve the existing design rather than replacing it with an unrelated template.
+14. Preserve the required upstream GHbuilder attribution and MIT license.
+
+If a required configuration is unavailable, implement the code with safe configuration placeholders and clearly document the owner's required setup.
+
+---
+
+PART 2 — FIRST INSPECT THE EXISTING SOURCE CODE
+
+Before implementation, inspect:
+
+- All HTML files
+- CSS files
+- JavaScript files
+- Existing backend code
+- package.json
+- Firebase configuration
+- Realtime Database configuration
+- Firestore configuration, if present
+- Firebase Hosting configuration, if present
+- Cloud Functions, if present
+- GitHub Actions workflows
+- Android build templates
+- PWA manifest and service worker
+- Existing authentication and session handling
+- Existing GitHub API integration
+- Existing project editor
+- Import/export modules
+- Build history and releases
+- Signing and keystore features
+- Existing tests and deployment configuration
+
+Identify the real current architecture.
+
+The project has previously used files/modules such as:
+
+- index.html
+- css/styles.css
+- js/app.js
+- js/android.js
+- js/github.js
+- js/studio-kit.js
+- js/validate.js
+- js/i18n.js
+- js/firebase-stats.js
+- template/build-apk.yml
+- action.yml
+- firebase.json
+- .firebaserc
+- firestore.rules
+- .github/workflows/
+- manifest.webmanifest
+- sw.js
+- server.js
+- package.json
+
+These are examples of previously observed project files. Inspect the actual supplied source before relying on them.
+
+Produce a source inspection report and a feature-preservation checklist.
+
+Do not start destructive modifications before completing the inspection.
+
+---
+
+PART 3 — FINAL APPLICATION ARCHITECTURE
+
+Build the following architecture:
+
+Frontend
+
+Existing BDTOOL user website.
+
+Separate Admin Panel at:
+
+https://bdtoolbox.pages.dev/admin
+
+Authentication
+
+User authentication and GitHub connection:
+
+1. GitHub OAuth Login
+2. GitHub Classic Personal Access Token
+
+Admin authentication:
+
+1. Google Login through Firebase Authentication
+2. Email and Password through Firebase Authentication
+
+Firebase Services
+
+Use:
+
+- Firebase Authentication
+- Firebase Realtime Database
+- Firebase Cloud Functions
+- Firebase App Check
+- Secure server-side secret configuration
+
+Firebase Realtime Database will be the primary source of Admin authorization.
+
+Do not use Firebase Custom Claims for Admin, Super Admin, or User role assignment.
+
+Hosting
+
+Cloudflare Pages for the frontend.
+
+Use Firebase Cloud Functions for trusted backend operations where appropriate.
+
+Do not assume that an Express server can run directly on Cloudflare Pages.
+
+Do not migrate the existing vanilla HTML/CSS/JavaScript application to React or Vite unless source inspection demonstrates that migration is necessary and all existing functionality can be preserved.
+
+---
+
+PART 4 — USER AUTHENTICATION: TWO INDEPENDENT METHODS
+
+Implement two separate GitHub connection methods.
+
+METHOD A: GITHUB OAUTH LOGIN
+
+Use Firebase Authentication's GitHub OAuth provider for GitHub identity authentication.
+
+Requirements:
+
+- Continue with GitHub button.
+- Firebase GitHub provider integration.
+- OAuth redirect/callback handling.
+- Firebase session management.
+- Retrieve verified authentication identity.
+- Display GitHub username and avatar where available.
+- Login and logout.
+- New registration policy enforcement.
+- Account status verification.
+- Error handling.
+- Expired session handling.
+- OAuth cancellation handling.
+
+GitHub OAuth Login and GitHub repository authorization must remain logically separate.
+
+A successful Firebase GitHub login must not automatically be treated as authorization for all GitHub repositories or Actions.
+
+For repository operations, implement the appropriate GitHub App installation or separately authorized GitHub permission flow.
+
+Use minimum required GitHub permissions.
+
+METHOD B: GITHUB CLASSIC PERSONAL ACCESS TOKEN
+
+Preserve the existing Classic Token integration.
+
+Do not remove or replace the existing working implementation.
+
+Requirements:
+
+- Classic Token input.
+- Show/hide token button.
+- Connect button.
+- Disconnect button.
+- Token validation.
+- GitHub profile retrieval.
+- GitHub username display.
+- Connection status.
+- Invalid token handling.
+- Expired token handling.
+- Insufficient permission handling.
+- Clear permission instructions.
+- Existing repository creation/reuse functionality.
+- Existing GitHub Actions workflow integration.
+
+The Classic Token method must remain independent of GitHub OAuth Login.
+
+If the application needs Firebase user identity in Classic Token mode, establish it through a trusted identity-verification flow. Verify the GitHub token on the server and issue a Firebase Custom Token only through a trusted Cloud Function when needed for authentication.
+
+Do not treat an unverified username submitted by the browser as an identity.
+
+TOKEN SECURITY
+
+- Never store GitHub tokens in Realtime Database.
+- Never expose tokens in HTML, JavaScript source, or public environment variables.
+- Never print tokens in logs.
+- Never include tokens in error responses.
+- Do not permanently store tokens in localStorage.
+- Prefer secure server-side handling or short-lived in-memory handling.
+- Clear temporary credentials on logout.
+- Validate authorization on every sensitive GitHub operation.
+
+If the existing architecture requires a different token-handling method, explain its security trade-offs and implement the safest compatible approach.
+
+---
+
+PART 5 — ADMIN-CONTROLLED AUTHENTICATION SWITCHES
+
+Admin must independently control the following:
+
+1. GitHub OAuth Login: ON/OFF
+2. Classic Token Connection: ON/OFF
+3. New User Registration: ON/OFF
+4. Manual User Approval: ON/OFF
+5. Maintenance Mode: ON/OFF
+
+Both GitHub methods must be allowed to run simultaneously.
+
+Supported configurations:
+
+| GitHub OAuth | Classic Token | Expected result |
+| ON | ON | Both options visible and usable |
+| ON | OFF | Only GitHub OAuth available |
+| OFF | ON | Only Classic Token available |
+| OFF | OFF | Both connection methods unavailable |
+
+When a method is OFF:
+
+- Hide its interface.
+- Disable its frontend actions.
+- Reject its use through backend verification.
+- Display a clear unavailable message.
+
+IMPORTANT:
+
+Frontend hiding is not security.
+
+Every login and connection attempt must also be checked against the current Firebase-backed server configuration.
+
+Use Cloud Functions or another trusted backend for protected settings updates and enforcement.
+
+---
+
+PART 6 — ADMIN AUTHENTICATION: NO CUSTOM CLAIMS
+
+This section overrides any default Firebase role architecture.
+
+DO NOT USE FIREBASE CUSTOM CLAIMS FOR ADMIN AUTHORIZATION.
+
+Admin authorization must use Firebase Realtime Database.
+
+Admin URL
+
+https://bdtoolbox.pages.dev/admin
+
+When a visitor opens /admin:
+
+- Show the Admin Login page.
+- Do not display the Admin Dashboard before authorization.
+- Support Google Login.
+- Support Email and Password Login.
+
+Admin Login Providers
+
+A. Google Login
+
+Use Firebase Authentication Google Provider.
+
+B. Email and Password
+
+Use Firebase Authentication Email/Password Provider.
+
+Both login methods must use the same Admin authorization process.
+
+ADMIN DATABASE STRUCTURE
+
+Use:
+
+/admins/{firebaseUid}
+
+Example:
+
+{
+"admins": {
+"FIREBASE_UID_001": {
+"email": "admin@example.com",
+"role": "super_admin",
+"status": "active",
+"createdAt": 1765600000000
+},
+"FIREBASE_UID_002": {
+"email": "manager@example.com",
+"role": "admin",
+"status": "active",
+"createdAt": 1765600000000
+}
+}
+}
+
+This is an illustrative structure. Use actual Firebase UIDs and verified emails.
+
+The UID must be the database key.
+
+ADMIN VERIFICATION LOGIC
+
+After Firebase Authentication succeeds:
+
+1. Obtain the authenticated Firebase UID.
+2. Obtain the verified email from the Firebase ID Token.
+3. Check the Realtime Database record at /admins/{uid}.
+4. Confirm that the record exists.
+5. Compare the verified email with the stored Admin email.
+6. Verify the role.
+7. Verify that status is active.
+8. Authorize the requested Admin operation only after all checks pass.
+
+If the user is not authorized, show:
+
+"Access Denied: This account is not authorized to access the Admin Panel."
+
+If the Admin is disabled, reject access.
+
+If the UID matches but the verified email does not match the database record, reject access.
+
+If Firebase Authentication succeeds but no Admin database record exists, reject access.
+
+CRITICAL SECURITY REQUIREMENTS
+
+- Do not trust an email address supplied by the browser.
+- Do not trust frontend Admin flags.
+- Do not allow a user to edit their own Admin record.
+- Do not allow users to edit their own roles.
+- Do not let clients write to /admins.
+- Verify Firebase ID tokens in trusted backend functions.
+- Read Admin records through trusted server-side operations for privileged actions.
+- Verify Admin status on every protected operation.
+- Never rely only on route guards.
+
+Use Firebase Admin SDK on trusted backend functions to read the Admin database.
+
+Admin verification must not depend on Custom Claims.
+
+FIRST ADMIN BOOTSTRAP
+
+Implement a safe first-Admin setup procedure.
+
+The first Super Admin must be added through a trusted one-time setup script or protected administrative bootstrap function.
+
+Requirements:
+
+- Never allow public users to create the first Admin.
+- Never provide a public endpoint that promotes arbitrary users.
+- Require owner-controlled credentials or a private setup secret.
+- Ensure bootstrap cannot be reused after successful setup.
+- Document exactly how to obtain the Firebase UID and create the first Admin record.
+- Do not hardcode real credentials or setup secrets in frontend code.
+
+---
+
+PART 7 — SEPARATE USER AND ADMIN ACCESS
+
+The User Website and Admin Panel must remain separate.
+
+Rules:
+
+- An Admin account must not use the normal User login.
+- A normal User account must not access /admin.
+- Admin authorization is based on the /admins/{uid} database record.
+- Normal User authorization is based on verified Firebase authentication and the application's user registration policy.
+- All protected operations must verify account status.
+- Do not let a user change their role through client-side requests.
+
+If a user attempts to sign in through the wrong portal, show an appropriate message.
+
+Do not silently grant access to the other portal.
+
+For Classic Token mode, ensure that the existing workflow remains usable while enforcing the same separation policy. If a Firebase identity is required, implement a trusted identity association.
+
+---
+
+PART 8 — COMPLETE ADMIN DASHBOARD
+
+Build a professional, responsive Admin Dashboard.
+
+A. OVERVIEW
+
+Display real statistics:
+
+- Total users
+- Active users
+- Suspended users
+- Pending approvals
+- Total projects
+- Total builds
+- Successful builds
+- Failed builds
+- GitHub OAuth status
+- Classic Token status
+- Registration status
+- Maintenance status
+- Recent activities
+
+Use real database information.
+
+Do not invent statistics.
+
+B. AUTHENTICATION SETTINGS
+
+Include controls:
+
+- GitHub OAuth Login ON/OFF
+- Classic Token ON/OFF
+- New Registration ON/OFF
+- Manual Approval ON/OFF
+- Maintenance Mode ON/OFF
+
+Each setting must save through a protected backend operation.
+
+Display the current saved status after a successful update.
+
+Handle errors and prevent unauthorized modifications.
+
+C. USER MANAGEMENT
+
+Include:
+
+- User list
+- Search users
+- User profile
+- Verified email
+- GitHub username
+- Login method
+- Registration date
+- Last activity
+- Account status
+- Approval status
+- Projects
+- Build history
+
+Admin actions:
+
+- Approve user
+- Reject user
+- Suspend user
+- Reactivate user
+- View projects
+- View build history
+
+Only authorized Admins may perform permitted actions.
+
+D. ADMIN MANAGEMENT
+
+Create an Admin Management section.
+
+Show:
+
+- Admin UID
+- Admin email
+- Admin role
+- Account status
+- Creation date
+
+Support:
+
+- Add Admin
+- Disable Admin
+- Reactivate Admin
+- Remove Admin
+- Assign Admin role
+- Assign Super Admin role
+
+Only an authorized Super Admin may manage Admin records.
+
+All modifications must go through trusted backend functions.
+
+Prevent:
+
+- Self-promotion
+- Unauthorized role changes
+- Unauthorized Super Admin creation
+- Removing the last active Super Admin without a safe replacement
+- Public modification of /admins
+
+E. GITHUB CONFIGURATION
+
+Display:
+
+- GitHub OAuth provider configuration status
+- GitHub App configuration status
+- GitHub installation status
+- Classic Token availability
+- GitHub API status
+- GitHub Actions availability
+
+Never display OAuth Client Secrets or GitHub Tokens.
+
+F. BUILD MANAGEMENT
+
+Include:
+
+- Build History
+- User
+- Project
+- Build ID
+- Build status
+- APK/AAB output
+- Release link
+- Failure information
+
+Do not expose private build logs to unauthorized users.
+
+Redact secrets from all logs.
+
+A failed Release build must not be reported as a successful Release build.
+
+Remove any Release-to-Debug fallback that falsely labels a Debug artifact as a Release artifact.
+
+G. ACTIVITY LOGS
+
+Record:
+
+- Admin login
+- Admin logout where applicable
+- Authentication setting changes
+- User approval
+- User suspension
+- Role changes
+- Admin management operations
+- Maintenance changes
+- Build management actions
+
+Never log passwords, OAuth secrets, GitHub tokens, or private credentials.
+
+H. ANNOUNCEMENTS
+
+Allow authorized Admins to:
+
+- Create announcement
+- Edit announcement
+- Publish announcement
+- Disable announcement
+- Delete announcement
+
+Show active announcements on the User Website.
+
+---
+
+PART 9 — FIREBASE REALTIME DATABASE STRUCTURE
+
+Design and implement a secure structure.
+
+Suggested:
+
+/admins/{uid}
+
+/users/{uid}/profile
+
+/users/{uid}/status
+
+/users/{uid}/projects
+
+/users/{uid}/builds
+
+/users/{uid}/connections
+
+/system/settings
+
+/system/announcements
+
+/approvals/{uid}
+
+/adminLogs/{logId}
+
+/builds/{buildId}
+
+Adapt the final structure to the existing source and actual data requirements.
+
+DATABASE SECURITY
+
+Create complete Realtime Database Security Rules.
+
+Rules must enforce:
+
+- Default-deny access.
+- User access only to their own permitted records.
+- No user write access to /admins.
+- No user write access to /system/settings.
+- No user role modification.
+- No public write access to Admin logs.
+- No access to another user's private projects.
+- No storage of GitHub secrets in database.
+- Proper validation of data types and permitted fields.
+
+Trusted Cloud Functions may use Firebase Admin SDK to perform authorized operations.
+
+Remember that Firebase Admin SDK bypasses Realtime Database Security Rules. Therefore, Cloud Functions must explicitly verify authorization before making privileged changes.
+
+---
+
+PART 10 — CLOUD FUNCTIONS
+
+Implement secure backend functions for:
+
+- Admin authorization
+- Admin management
+- First Admin bootstrap
+- User registration policy
+- User approval
+- User suspension
+- Authentication settings
+- GitHub token verification
+- GitHub App authorization checks
+- GitHub repository operations
+- Build operation authorization
+- Admin activity logging
+- Announcement management
+
+Each protected function must:
+
+1. Verify Firebase Authentication.
+2. Validate the caller's UID.
+3. Check /admins/{uid} when an Admin operation is requested.
+4. Verify the stored verified email.
+5. Check role and status.
+6. Validate the input.
+7. Perform the permitted operation.
+8. Log the action where appropriate.
+9. Return a safe structured response.
+
+Do not use Custom Claims as the source of Admin authorization.
+
+Do not expose privileged Firebase Admin SDK operations to the browser.
+
+Use supported Firebase Secret Manager or secure secret configuration.
+
+---
+
+PART 11 — REGISTRATION AND USER APPROVAL
+
+Admin must control new registrations.
+
+Registration ON:
+
+- New users may register through enabled methods.
+- New users receive the User role.
+- Registration and approval policy must be checked server-side.
+
+Registration OFF:
+
+- New accounts must be rejected by the application registration flow.
+- Existing active users may continue to sign in unless separately suspended.
+- Do not accidentally block existing users just because registration is disabled.
+
+Manual Approval ON:
+
+- New users enter pending status.
+- Pending users cannot access protected application functionality.
+- Admin can approve or reject them.
+
+Manual Approval OFF:
+
+- Follow the configured automatic approval policy.
+
+Suspended users:
+
+- Cannot access protected application features.
+- Cannot initiate new builds.
+- Cannot access private project operations.
+
+Do not let users change their own account status.
+
+---
+
+PART 12 — USER WEBSITE DESIGN
+
+Keep the BD Tool brand identity.
+
+Create a clean, modern, professional SaaS interface.
+
+Requirements:
+
+- Responsive layout
+- Mobile-first support
+- Desktop sidebar navigation
+- Consistent colors and typography
+- Clear buttons
+- Accessible forms
+- Loading states
+- Success and error messages
+- Confirmation dialogs
+- Empty states
+- Responsive tables
+- Safe error handling
+
+USER LOGIN PAGE
+
+Display:
+
+- BD Tool logo
+- Welcome message
+- GitHub OAuth button if enabled
+- Classic Token connection if enabled
+- Registration status
+- Privacy and security explanation
+
+If both methods are enabled, show both.
+
+If one is disabled, hide only that method.
+
+If both are disabled, display an appropriate unavailable message.
+
+USER DASHBOARD
+
+Preserve existing modules:
+
+- GitHub Connection
+- BDTOOL Workspace
+- Android Builder
+- Project Editor
+- HTML/source import
+- ZIP import
+- GitHub repository import
+- Project management
+- GitHub Actions
+- APK build
+- AAB build
+- Signing configuration
+- Build History
+- GitHub Releases
+- PWA installation
+- Account settings
+- Language/translation features if already supported
+
+Do not remove working modules.
+
+---
+
+PART 13 — PRESERVE EXISTING GHBUILDER / BDTOOL FEATURES
+
+This is a critical compatibility requirement.
+
+Preserve:
+
+- GitHub Classic Token workflow
+- GitHub API operations
+- User-owned BDTOOL repository creation/reuse
+- GitHub Actions workflow dispatch
+- Android application builder
+- Source import
+- Project editing
+- APK output
+- AAB output
+- Signing and keystore support
+- Build history
+- Release handling
+- PWA support
+- Existing localization
+- Existing project formats
+
+Inspect old identifiers such as:
+
+- ghb.session
+- .ghbuilder/keys/
+- GHBridge
+- DEFAULT_BUILD_REPO
+- Existing GitHub Actions workflow names
+
+Do not blindly rename them.
+
+If migration is necessary, implement backward compatibility.
+
+The project must continue to use each user's own GitHub repository and existing build workflow.
+
+Never expose GitHub tokens in GitHub Actions logs.
+
+Do not falsely report a failed build as successful.
+
+---
+
+PART 14 — FIREBASE AND GITHUB OWNER CONFIGURATION
+
+Create a detailed setup guide for the project owner.
+
+Firebase Console
+
+Document:
+
+1. Create/select the Firebase project.
+2. Register the web application.
+3. Configure Firebase Authentication.
+4. Enable Google Provider.
+5. Enable Email/Password Provider.
+6. Enable GitHub Provider.
+7. Configure GitHub OAuth Client ID and Client Secret.
+8. Add authorized domains.
+9. Configure OAuth callback URLs.
+10. Create Realtime Database.
+11. Deploy Realtime Database Security Rules.
+12. Configure Firebase Cloud Functions.
+13. Configure Firebase App Check.
+14. Configure secure backend secrets.
+15. Create the first Admin through the secure bootstrap procedure.
+
+Do not invent credentials.
+
+Use placeholders and explain where each real value comes from.
+
+GitHub OAuth
+
+Document:
+
+- GitHub OAuth App creation
+- Client ID
+- Client Secret
+- Firebase callback URL
+- Authorized callback configuration
+- Required permissions
+- Production setup
+
+GitHub App
+
+Where required for repository and workflow permissions, document:
+
+- GitHub App creation
+- Repository permissions
+- Actions permissions
+- Contents permissions
+- Metadata permissions
+- Installation flow
+- Installation callback
+- User authorization
+- Server-side token handling
+
+Request only the minimum required permissions.
+
+Classic Token
+
+Document:
+
+- How users create a GitHub Personal Access Token.
+- Required scopes for the actual existing workflow.
+- How to validate permissions.
+- How to disconnect.
+- How to handle expired tokens.
+
+Do not assume a GitHub OAuth token and a Classic Token have identical permissions.
+
+---
+
+PART 15 — CLOUDFLARE PAGES DEPLOYMENT
+
+Target production website:
+
+https://bdtoolbox.pages.dev/
+
+Inspect the existing project and determine the correct deployment configuration.
+
+Previously discussed Pages configuration:
+
+- Project name: bdtoolbox
+- Production branch: main
+- Framework preset: None, if the existing source remains vanilla HTML/CSS/JavaScript
+- Build command: npm run build, only if the actual package scripts support it
+- Build output directory: dist, only if the build actually produces dist
+- Root directory: /
+
+Do not blindly copy these settings without checking the current source.
+
+Requirements:
+
+1. Make the frontend Cloudflare Pages compatible.
+2. Ensure Firebase client configuration uses public Firebase web configuration only.
+3. Keep private secrets on the trusted backend.
+4. Configure the /admin route correctly.
+5. Configure the required SPA fallback only if the project needs it.
+6. Ensure Firebase OAuth authorized domains and callback URLs are correct.
+7. Confirm the production build succeeds.
+8. Verify the deployed website.
+9. Verify /admin.
+10. Verify login and authentication settings.
+11. Verify existing project build functionality.
+
+Do not claim a deployment succeeded unless the actual deployment result confirms it.
+
+If Google AI Studio cannot directly access Cloudflare or GitHub deployment controls, produce exact owner instructions and the completed deployable source.
+
+---
+
+PART 16 — TESTING AND ACCEPTANCE CRITERIA
+
+Create and run automated tests.
+
+Admin Tests
+
+- Authorized Admin Google Login.
+- Authorized Admin Email/Password Login.
+- Unauthorized email rejected.
+- UID mismatch rejected.
+- Email mismatch rejected.
+- Disabled Admin rejected.
+- Normal User blocked from Admin Panel.
+- Admin blocked from normal User login.
+- Admin management permission checks.
+- Super Admin restrictions.
+- First Admin bootstrap protection.
+
+GitHub Tests
+
+- OAuth ON/OFF.
+- Classic Token ON/OFF.
+- Both ON.
+- Both OFF.
+- Invalid token.
+- Expired token.
+- Insufficient scope.
+- OAuth cancellation.
+- GitHub API error.
+- GitHub App installation missing.
+- Repository permission denied.
+
+User Tests
+
+- Registration ON/OFF.
+- Manual approval.
+- Automatic approval.
+- Suspended user rejection.
+- User role escalation prevention.
+- Cross-user project access prevention.
+
+Build Tests
+
+- GitHub repository creation/reuse.
+- Workflow dispatch.
+- APK build.
+- AAB build.
+- Signing.
+- Failed build handling.
+- Release download.
+- Build history.
+
+Deployment Tests
+
+- Production build.
+- Cloudflare Pages compatibility.
+- Homepage loading.
+- Admin route loading.
+- Mobile responsiveness.
+- Firebase connection.
+- Authentication callbacks.
+- Realtime Database access.
+- Cloud Functions access.
+
+Never mark a test as passed unless it actually ran and passed.
+
+---
+
+PART 17 — REQUIRED IMPLEMENTATION ORDER
+
+Complete the work sequentially.
+
+PHASE 1 — Full source inspection.
+
+PHASE 2 — Architecture and feature-preservation report.
+
+PHASE 3 — Firebase Authentication integration.
+
+PHASE 4 — Realtime Database design and security rules.
+
+PHASE 5 — Database-based Admin authorization without Custom Claims.
+
+PHASE 6 — Secure first Admin bootstrap.
+
+PHASE 7 — Admin Google Login and Email/Password Login.
+
+PHASE 8 — Separate User and Admin route protection.
+
+PHASE 9 — Complete Admin Dashboard.
+
+PHASE 10 — Admin-controlled GitHub OAuth ON/OFF.
+
+PHASE 11 — Preserve and integrate Classic Token ON/OFF.
+
+PHASE 12 — Registration and approval system.
+
+PHASE 13 — User management and Admin management.
+
+PHASE 14 — Cloud Functions and privileged operations.
+
+PHASE 15 — Preserve GitHub Actions and Android build system.
+
+PHASE 16 — Security testing and automated testing.
+
+PHASE 17 — Production build and Cloudflare Pages compatibility.
+
+PHASE 18 — Deployment instructions and final report.
+
+Do not skip phases.
+
+Do not stop after generating a plan if the source and tools allow implementation.
+
+If the task is too large for one execution, continue in clearly identified phases. Maintain a completed-work checklist and never overwrite working implementation with an incomplete replacement.
+
+---
+
+PART 18 — FINAL DELIVERABLES
+
+Provide:
+
+1. Complete updated source code.
+2. Updated file/folder structure.
+3. List of modified files.
+4. List of newly created files.
+5. Firebase Authentication configuration guide.
+6. Realtime Database structure.
+7. Complete Realtime Database Security Rules.
+8. Cloud Functions source code.
+9. Admin bootstrap instructions.
+10. Admin login and authorization explanation.
+11. GitHub OAuth configuration guide.
+12. GitHub App permission guide.
+13. Classic Token permission guide.
+14. Admin Dashboard documentation.
+15. User Dashboard documentation.
+16. Automated test results.
+17. Production build result.
+18. Cloudflare Pages deployment instructions.
+19. Manual owner configuration checklist.
+20. Known limitations and unresolved issues.
+
+For each feature, clearly label:
+
+- IMPLEMENTED AND TESTED
+- IMPLEMENTED BUT NOT TESTED
+- REQUIRES FIREBASE CONFIGURATION
+- REQUIRES GITHUB CONFIGURATION
+- REQUIRES OWNER ACTION
+- NOT IMPLEMENTED
+
+Include actual errors if something fails.
+
+Do not hide failed tests or incomplete implementation.
+
+---
+
+FINAL EXECUTION INSTRUCTION
+
+Start by inspecting the complete existing BDTOOL source code.
+
+Preserve all existing functionality.
+
+Then implement the complete Firebase system, database-based Admin authorization without Custom Claims, separate Admin Panel, Google and Email/Password Admin Login, GitHub OAuth Login, Classic Token connection, Admin-controlled ON/OFF settings, User Management, GitHub Actions integration, and production deployment preparation.
+
+The final result must be a real working upgrade of my existing project, not a visual prototype or a mock demonstration.
+
+Do not invent credentials, configuration values, successful builds, successful deployments, or test results.
+
+Where owner configuration is required, provide exact step-by-step instructions.
+
+THE PRIMARY GOAL: A SECURE, FULLY FUNCTIONAL, PRODUCTION-READY BDTOOL APPLICATION THAT PRESERVES THE EXISTING PROJECT AND IMPLEMENTS EVERY FEATURE ABOVE.

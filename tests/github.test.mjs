@@ -86,6 +86,7 @@ test('index.html CSP connect-src allows githubusercontent redirects and contains
   assert.ok(connectSrc, 'connect-src directive missing');
   assert.ok(connectSrc.includes('https://api.github.com'), 'connect-src must allow api.github.com');
   assert.ok(connectSrc.includes('https://*.githubusercontent.com'), 'connect-src must allow *.githubusercontent.com');
+  assert.ok(connectSrc.includes('https://*.blob.core.windows.net'), 'connect-src must allow *.blob.core.windows.net');
   assert.match(html, /id="downloadOverlay"/);
   assert.match(html, /id="dlDirectBtn"/);
   assert.match(html, /id="dlApiBtn"/);
@@ -205,4 +206,45 @@ test('createRepo sends exact requested BDTOOL repository name and BDTOOL descrip
   }
 });
 
+test('listPublicRepos, listRunArtifacts, and downloadRunArtifact call expected GitHub REST endpoints', async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  const artifactBlob = new Blob([new Uint8Array([0x50, 0x4b, 0x03, 0x04])], { type: 'application/zip' });
+
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, init });
+    if (String(url).includes('/artifacts/99/zip')) {
+      return { ok: true, status: 200, blob: async () => artifactBlob };
+    }
+    if (String(url).includes('/actions/runs/55/artifacts')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ artifacts: [{ id: 99, name: 'bdtool-apk', archive_download_url: 'https://api.github.com/repos/u/BDTOOL/actions/artifacts/99/zip' }] }),
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ([{ full_name: 'u/public-app', private: false }]),
+    };
+  };
+
+  try {
+    const gh = createGitHub('gho_oauth_token_123');
+    const repos = await gh.listPublicRepos('u');
+    assert.equal(repos.length, 1);
+    assert.equal(calls[0].url, 'https://api.github.com/users/u/repos?per_page=100&sort=pushed');
+
+    const arts = await gh.listRunArtifacts('u/BDTOOL', 55);
+    assert.equal(arts.length, 1);
+    assert.equal(arts[0].name, 'bdtool-apk');
+
+    const dl = await gh.downloadRunArtifact(arts[0].archive_download_url);
+    assert.equal(dl, artifactBlob);
+    assert.equal(calls[2].init.headers.Authorization, 'Bearer gho_oauth_token_123');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
 

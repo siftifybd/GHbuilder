@@ -22,7 +22,7 @@ const ROOT_ASSETS = [
   'pwa-maskable-512x512.png',
 ];
 
-const ASSET_DIRS = ['css', 'js', 'public'];
+const ASSET_DIRS = ['admin', 'css', 'js', 'public'];
 const TEMPLATE_FILES = ['template/build-apk.yml'];
 
 function copyFileSafe(relPath) {
@@ -72,31 +72,51 @@ function verifyDist() {
     checkFile(file, 'required asset');
   }
 
-  for (const forbidden of ['server.js', 'package.json', 'tests', '.github', 'docs', 'Screenshot']) {
+  for (const forbidden of [
+    'server.js',
+    'package.json',
+    'tests',
+    '.github',
+    'docs',
+    'Screenshot',
+    'functions',
+    'scripts',
+    'database.rules.json',
+    'firestore.rules',
+    '.firebaserc',
+    'firebase.json',
+  ]) {
     if (fs.existsSync(path.join(DIST_DIR, forbidden))) {
       failures.push(`Forbidden non-runtime entry present in dist: ${forbidden}`);
     }
   }
 
-  const indexPath = path.join(DIST_DIR, 'index.html');
-  if (fs.existsSync(indexPath)) {
-    const html = fs.readFileSync(indexPath, 'utf8');
+  for (const [htmlRel, baseDir] of [
+    ['index.html', ''],
+    ['admin/index.html', 'admin'],
+  ]) {
+    const htmlPath = path.join(DIST_DIR, htmlRel);
+    if (!fs.existsSync(htmlPath)) {
+      failures.push(`Missing required HTML file in dist: ${htmlRel}`);
+      continue;
+    }
+    const html = fs.readFileSync(htmlPath, 'utf8');
     const attrRe = /<(?:link|script|img|source)\b[^>]*?\b(?:href|src)="([^"]+)"/gi;
     for (const match of html.matchAll(attrRe)) {
       const ref = match[1];
       if (!isLocalUrl(ref)) continue;
-      const target = resolveDistTarget(ref);
+      const target = resolveDistTarget(ref, baseDir);
       if (!fs.existsSync(target)) {
-        failures.push(`Broken index.html asset reference: "${ref}"`);
+        failures.push(`Broken ${htmlRel} asset reference: "${ref}"`);
       }
     }
     const metaImgRe = /<meta\b[^>]*?\b(?:property|name)="(?:og:image(?::secure_url)?|twitter:image)"[^>]*?\bcontent="([^"]+)"/gi;
     for (const match of html.matchAll(metaImgRe)) {
       const ref = match[1];
       if (!isLocalUrl(ref)) continue;
-      const target = resolveDistTarget(ref);
+      const target = resolveDistTarget(ref, baseDir);
       if (!fs.existsSync(target)) {
-        failures.push(`Broken index.html meta image reference: "${ref}"`);
+        failures.push(`Broken ${htmlRel} meta image reference: "${ref}"`);
       }
     }
   }

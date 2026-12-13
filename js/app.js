@@ -1,8 +1,24 @@
 /* BD Tool (BDTOOL) Project-First Studio Panel — Zero inline scripts, strict DOM escaping via textContent. */
-import { createGitHub, base64ToBytes, GitHubError } from './github.js?v=15';
-import { generateProject, sealProjectAssets } from './android.js?v=15';
-import { getLang, setLang, t, applyStatic, LANGS, LANG_NAMES } from './i18n.js?v=15';
-import { formatTotalBuildDisplay, incrementTotalBuildCount, initFirebaseStats, readCachedTotalBuilds } from './firebase-stats.js?v=15';
+import { createGitHub, base64ToBytes, GitHubError } from './github.js?v=16';
+import { generateProject, sealProjectAssets } from './android.js?v=16';
+import { getLang, setLang, t, applyStatic, LANGS, LANG_NAMES } from './i18n.js?v=16';
+import { formatTotalBuildDisplay, initFirebaseStats, readCachedTotalBuilds } from './firebase-stats.js?v=17';
+import { AuthPolicyError, DEFAULT_SYSTEM_SETTINGS, getFirebaseClients } from './firebase-config.js?v=17';
+import {
+  completeRedirectOAuthIfPresent,
+  emptyGitHubTokenPermissions,
+  fetchPublicPolicyAndAnnouncements,
+  inspectGitHubTokenPermissions,
+  reauthorizeGitHubOAuthFirebase,
+  recordBuildToFirebase,
+  signInWithGitHubOAuthFirebase,
+  signInWithGoogleFirebase,
+  signOutFirebaseUser,
+  subscribePublicPolicyAndAnnouncements,
+  syncFirebaseSessionIfSignedIn,
+  syncProjectToFirebase,
+  verifyClassicTokenDirect,
+} from './firebase-auth.js?v=17';
 import {
   GHBRIDGE_SNIPPETS,
   HTML_STARTER_TEMPLATES,
@@ -17,7 +33,7 @@ import {
   generatePublicRepoBundle,
   renderQrSvgElement,
   translateBuildAnnotation,
-} from './studio-kit.js?v=15';
+} from './studio-kit.js?v=16';
 import {
   ADMOB_APP_RE,
   ADMOB_UNIT_RE,
@@ -49,7 +65,7 @@ import {
   normalizeWebsiteUrl,
   parseGithubRepoRef,
   partitionArchivedItems,
-} from './validate.js?v=15';
+} from './validate.js?v=16';
 
 const WORKFLOW_PATH = '.github/workflows/build-apk.yml';
 const DEFAULT_BUILD_REPO = 'BDTOOL';
@@ -102,8 +118,20 @@ const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 const app = {
   token: null,
   gh: null,
+  authMethod: null,
+  firebaseUser: null,
+  accountStatus: 'active',
+  systemSettings: { ...DEFAULT_SYSTEM_SETTINGS },
+  announcements: [],
+  memoryTokens: new Map(),
+  memoryPermissions: new Map(),
+  tokenPermissions: emptyGitHubTokenPermissions('UNINITIALIZED'),
+  policyUnsub: null,
+  bootDone: false,
+  lastActiveScreen: 'login',
   repo: null,
   repoIsPrivate: true,
+  repoVerified: false,
   branch: null,
   user: null,
   demoMode: false,
@@ -242,11 +270,47 @@ window.addEventListener('appinstalled', () => {
 window.addEventListener('online', updateOfflineUI);
 window.addEventListener('offline', updateOfflineUI);
 
-/* ============ স্টোরেজ ============ */
+/* ============ স্টোরেজ (টোকেন কখনো localStorage/sessionStorage-এ সংরক্ষণ হয় না) ============ */
+function scrubLegacySessionTokens() {
+  for (const store of [localStorage, sessionStorage]) {
+    try {
+      const rawSess = store.getItem(SESSION_KEY);
+      if (rawSess) {
+        const parsed = JSON.parse(rawSess);
+        if (parsed && typeof parsed === 'object' && 'token' in parsed) {
+          delete parsed.token;
+          store.setItem(SESSION_KEY, JSON.stringify(parsed));
+        }
+      }
+    } catch { /* ignore */ }
+    try {
+      const rawAcc = store.getItem(ACCOUNTS_KEY);
+      if (rawAcc) {
+        const list = JSON.parse(rawAcc);
+        if (Array.isArray(list) && list.some((x) => x && typeof x === 'object' && 'token' in x)) {
+          const clean = list
+            .filter((x) => x && typeof x === 'object' && x.login)
+            .map((x) => {
+              const copy = { ...x };
+              delete copy.token;
+              return copy;
+            });
+          store.setItem(ACCOUNTS_KEY, JSON.stringify(clean));
+        }
+      }
+    } catch { /* ignore */ }
+  }
+}
+
 function readSession() {
+  scrubLegacySessionTokens();
   try {
     const raw = localStorage.getItem(SESSION_KEY) ?? sessionStorage.getItem(SESSION_KEY);
-    return raw ? JSON.parse(raw) : null;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    delete parsed.token;
+    return parsed;
   } catch {
     return null;
   }
@@ -263,17 +327,22 @@ function accountStorageKey(base) {
   return scope ? `${base}.${scope}` : base;
 }
 
+function normalizeAuthMethod(val) {
+  if (val === 'github_oauth' || val === 'google' || val === 'classic_token') return val;
+  return 'classic_token';
+}
+
 function readAccountsFromStore(store, rememberFlag) {
   try {
     const raw = JSON.parse(store.getItem(ACCOUNTS_KEY) || '[]');
     if (!Array.isArray(raw)) return [];
     return raw
-      .filter((x) => x && typeof x === 'object' && x.login && x.token)
+      .filter((x) => x && typeof x === 'object' && x.login)
       .map((x) => ({
         login: String(x.login).trim(),
         name: String(x.name || '').trim(),
         avatarUrl: String(x.avatarUrl || '').trim(),
-        token: String(x.token).trim(),
+        authMethod: normalizeAuthMethod(x.authMethod),
         repo: String(x.repo || `${x.login}/${DEFAULT_BUILD_REPO}`).trim(),
         branch: String(x.branch || 'main').trim() || 'main',
         repoIsPrivate: x.repoIsPrivate !== false,
@@ -286,6 +355,7 @@ function readAccountsFromStore(store, rememberFlag) {
 }
 
 function readSavedAccounts() {
+  scrubLegacySessionTokens();
   const byLogin = new Map();
   for (const item of [...readAccountsFromStore(sessionStorage, false), ...readAccountsFromStore(localStorage, true)]) {
     byLogin.set(item.login.toLowerCase(), item);
@@ -297,9 +367,20 @@ function writeSavedAccounts(accounts) {
   const persisted = [];
   const transient = [];
   for (const acc of accounts) {
-    if (!acc?.login || !acc?.token) continue;
-    if (acc.remember) persisted.push(acc);
-    else transient.push(acc);
+    if (!acc?.login) continue;
+    const sanitized = {
+      login: String(acc.login).trim(),
+      name: String(acc.name || '').trim(),
+      avatarUrl: String(acc.avatarUrl || '').trim(),
+      authMethod: normalizeAuthMethod(acc.authMethod),
+      repo: String(acc.repo || `${acc.login}/${DEFAULT_BUILD_REPO}`).trim(),
+      branch: String(acc.branch || 'main').trim() || 'main',
+      repoIsPrivate: acc.repoIsPrivate !== false,
+      remember: Boolean(acc.remember),
+      addedAt: String(acc.addedAt || new Date().toISOString()),
+    };
+    if (sanitized.remember) persisted.push(sanitized);
+    else transient.push(sanitized);
   }
   try {
     if (persisted.length > 0) localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(persisted));
@@ -312,13 +393,20 @@ function writeSavedAccounts(accounts) {
 }
 
 function upsertSavedAccount(entry) {
-  if (!entry?.login || !entry?.token) return readSavedAccounts();
-  const list = readSavedAccounts().filter((x) => x.login.toLowerCase() !== String(entry.login).toLowerCase());
+  if (!entry?.login) return readSavedAccounts();
+  const key = String(entry.login).trim().toLowerCase();
+  if (entry.token) {
+    app.memoryTokens.set(key, String(entry.token).trim());
+  }
+  if (entry.tokenPermissions?.hasToken) {
+    app.memoryPermissions.set(key, entry.tokenPermissions);
+  }
+  const list = readSavedAccounts().filter((x) => x.login.toLowerCase() !== key);
   list.push({
     login: String(entry.login).trim(),
     name: String(entry.name || '').trim(),
     avatarUrl: String(entry.avatarUrl || '').trim(),
-    token: String(entry.token).trim(),
+    authMethod: normalizeAuthMethod(entry.authMethod),
     repo: String(entry.repo || `${entry.login}/${DEFAULT_BUILD_REPO}`).trim(),
     branch: String(entry.branch || 'main').trim() || 'main',
     repoIsPrivate: entry.repoIsPrivate !== false,
@@ -332,6 +420,8 @@ function upsertSavedAccount(entry) {
 function removeSavedAccount(login) {
   if (!login) return readSavedAccounts();
   const target = String(login).toLowerCase();
+  app.memoryTokens.delete(target);
+  app.memoryPermissions.delete(target);
   const next = readSavedAccounts().filter((x) => x.login.toLowerCase() !== target);
   writeSavedAccounts(next);
   return next;
@@ -357,7 +447,13 @@ function ensureAccountMigration() {
 function saveSession(data, remember) {
   clearSession();
   try {
-    (remember ? localStorage : sessionStorage).setItem(SESSION_KEY, JSON.stringify(data));
+    const clean = {
+      login: String(data?.login || '').trim(),
+      repo: String(data?.repo || '').trim(),
+      authMethod: normalizeAuthMethod(data?.authMethod),
+      repoIsPrivate: data?.repoIsPrivate !== false,
+    };
+    (remember ? localStorage : sessionStorage).setItem(SESSION_KEY, JSON.stringify(clean));
   } catch { /* ignore */ }
 }
 
@@ -409,7 +505,7 @@ function readCountedBuildIds() {
   }
 }
 
-function recordSuccessfulBuildOnce(buildId) {
+function recordSuccessfulBuildOnce(buildId, runInfo = null) {
   if (!buildId || app.demoMode) return;
   const counted = readCountedBuildIds();
   if (counted.includes(buildId)) return;
@@ -419,16 +515,33 @@ function recordSuccessfulBuildOnce(buildId) {
     localStorage.setItem(COUNTED_BUILDS_KEY, JSON.stringify(next));
   } catch { /* ignore */ }
 
+  let metaEntry = null;
   try {
     const meta = readMeta();
-    if (meta[buildId]?.pendingCount) {
-      meta[buildId] = { ...meta[buildId], pendingCount: false };
+    metaEntry = meta[buildId] || null;
+    if (meta[buildId]) {
+      meta[buildId] = { ...meta[buildId], pendingCount: false, recordedOutcome: true };
       localStorage.setItem(accountStorageKey(META_KEY), JSON.stringify(meta));
     }
   } catch { /* ignore */ }
 
   updateBuildCounterUI((app.totalBuilds || 0) + 1);
-  incrementTotalBuildCount().catch(() => {});
+  recordBuildToFirebase({
+    buildId,
+    appName: runInfo?.name || metaEntry?.appName || 'App',
+    packageName: metaEntry?.packageName || '',
+    versionName: metaEntry?.versionName || '1.0.0',
+    versionCode: metaEntry?.versionCode || 1,
+    source: runInfo?.source || metaEntry?.sourceType || 'website',
+    outputFormat: metaEntry?.outputFormat || 'apk',
+    buildVariant: metaEntry?.buildVariant || 'release',
+    runId: runInfo?.runId || null,
+    logUrl: runInfo?.logUrl || null,
+    downloadApk: runInfo?.downloadApk || null,
+    downloadAab: runInfo?.downloadAab || null,
+    status: 'completed',
+    conclusion: 'success',
+  }).catch(() => {});
 }
 
 function readLocalApps() {
@@ -493,7 +606,7 @@ function removeLocalArchiveItem(key) {
 }
 
 async function deleteRepoFileIfPresent(path, commitMessage) {
-  if (app.demoMode || !app.gh || !app.repo || navigator.onLine === false) return;
+  if (app.demoMode || !canWriteTargetRepo() || !app.repo || navigator.onLine === false) return;
   try {
     const existing = await app.gh.getContent(app.repo, path);
     if (existing?.sha) {
@@ -574,9 +687,128 @@ async function withGithubSpinner(fn) {
   }
 }
 
+function renderAnnouncements(list = []) {
+  app.announcements = Array.isArray(list) ? list : [];
+  const mount = $('#announcementsMount');
+  if (!mount) return;
+  mount.replaceChildren();
+  const active = app.announcements.filter((a) => a && a.active === true && a.message);
+  mount.hidden = active.length === 0;
+  for (const ann of active) {
+    const banner = document.createElement('div');
+    const rawLevel = String(ann.severity || ann.type || 'info').toLowerCase();
+    const level = rawLevel === 'warning' || rawLevel === 'warn' ? 'warning' : rawLevel === 'danger' ? 'danger' : 'info';
+    banner.className = `announcement-banner is-${level}`;
+    banner.setAttribute('role', level === 'danger' ? 'alert' : 'status');
+
+    const body = document.createElement('div');
+    body.className = 'announcement-copy';
+    if (ann.title) {
+      const strong = document.createElement('strong');
+      strong.textContent = String(ann.title);
+      body.appendChild(strong);
+    }
+    const msg = document.createElement('span');
+    msg.textContent = String(ann.message);
+    body.appendChild(msg);
+
+    banner.appendChild(body);
+    mount.appendChild(banner);
+  }
+}
+
+function applySystemPolicyToUI(settings) {
+  const next = { ...DEFAULT_SYSTEM_SETTINGS, ...(settings || {}) };
+  const maint = Boolean(next.maintenanceMode ?? next.maintenanceModeEnabled);
+  next.maintenanceMode = maint;
+  next.maintenanceModeEnabled = maint;
+  app.systemSettings = next;
+
+  const googleBox = $('#googleLoginBox');
+  const oauthBox = $('#oauthLoginBox');
+  const classicBox = $('#classicTokenLoginBox');
+  const unavailBox = $('#authUnavailableBox');
+  const regClosed = $('#regClosedNotice');
+
+  if (googleBox) googleBox.hidden = next.googleLoginEnabled === false;
+  if (oauthBox) oauthBox.hidden = !next.githubOAuthEnabled;
+  if (classicBox) classicBox.hidden = !next.classicTokenEnabled;
+  if (unavailBox) unavailBox.hidden = Boolean(next.googleLoginEnabled !== false || next.githubOAuthEnabled || next.classicTokenEnabled);
+  if (regClosed) regClosed.hidden = next.registrationEnabled !== false;
+
+  const addSubmit = $('#addAccountSubmit');
+  if (addSubmit) addSubmit.disabled = !next.classicTokenEnabled;
+  if (app.user && !$('#appScreen')?.hidden) renderGitHubPermissionsUI();
+
+  if (maint) {
+    const msgEl = $('#maintenanceMsgText');
+    if (msgEl) msgEl.textContent = next.maintenanceMessage || t('maintDefaultMsg');
+    showScreen('maintenance');
+    return;
+  }
+
+  const maintEl = $('#maintenanceScreen');
+  if (maintEl && !maintEl.hidden) {
+    const restoreScreen = app.user ? app.lastActiveScreen || 'app' : 'login';
+    showScreen(restoreScreen === 'maintenance' ? 'login' : restoreScreen);
+  }
+}
+
+function showStatusGate(mode, customMessage = '') {
+  const titleEl = $('#accountStatusTitle');
+  const badgeEl = $('#accountStatusBadge');
+  const msgEl = $('#accountStatusMsg');
+  const refreshBtn = $('#statusRefreshBtn');
+  const signOutBtn = $('#statusSignOutBtn');
+  const adminLink = $('#statusAdminLink');
+
+  if (adminLink) adminLink.hidden = mode !== 'admin_only';
+  if (refreshBtn) refreshBtn.hidden = mode !== 'pending';
+  if (signOutBtn) signOutBtn.textContent = mode === 'reg_closed' ? t('cancel') : t('logout');
+
+  if (mode === 'pending') {
+    app.accountStatus = 'pending';
+    if (titleEl) titleEl.textContent = t('pendingApprovalTitle');
+    if (badgeEl) {
+      badgeEl.textContent = 'PENDING';
+      badgeEl.className = 'status-tag warn';
+    }
+    if (msgEl) msgEl.textContent = customMessage || t('pendingApprovalMsg');
+  } else if (mode === 'suspended') {
+    app.accountStatus = 'suspended';
+    if (titleEl) titleEl.textContent = t('accountSuspendedTitle');
+    if (badgeEl) {
+      badgeEl.textContent = 'SUSPENDED';
+      badgeEl.className = 'status-tag bad';
+    }
+    if (msgEl) msgEl.textContent = customMessage || t('accountSuspendedMsg');
+  } else if (mode === 'admin_only') {
+    if (titleEl) titleEl.textContent = t('adminWrongPortalTitle');
+    if (badgeEl) {
+      badgeEl.textContent = 'ADMIN PORTAL';
+      badgeEl.className = 'status-tag warn';
+    }
+    if (msgEl) msgEl.textContent = customMessage || t('adminWrongPortalMsg');
+  } else {
+    if (titleEl) titleEl.textContent = t('regClosedTitle');
+    if (badgeEl) {
+      badgeEl.textContent = 'CLOSED';
+      badgeEl.className = 'status-tag bad';
+    }
+    if (msgEl) msgEl.textContent = customMessage || t('regClosedDesc');
+  }
+
+  showScreen('status');
+}
+
 function showScreen(name) {
+  if (name === 'login' || name === 'setup' || name === 'app') {
+    app.lastActiveScreen = name;
+  }
   const screenMap = {
     boot: $('#bootOverlay'),
+    maintenance: $('#maintenanceScreen'),
+    status: $('#accountStatusScreen'),
     login: $('#loginScreen'),
     setup: $('#setupScreen'),
     app: $('#appScreen'),
@@ -590,7 +822,7 @@ function showScreen(name) {
       triggerMotion(el, 'anim-enter');
     }
   }
-  $('#userBox').hidden = name === 'login' || name === 'boot';
+  $('#userBox').hidden = name !== 'app' && name !== 'setup';
 }
 
 const VIEW_ANIM_CLASSES = ['anim-enter', 'anim-slide-forward', 'anim-slide-back', 'anim-tab-right', 'anim-tab-left', 'anim-pane'];
@@ -727,9 +959,35 @@ function formatRateLimitReset(err) {
   return 'a few minutes';
 }
 
+function clearActiveGitHubCredentials(reason = 'AUTH_FAILED', { clearAllMemory = false, login = null } = {}) {
+  if (clearAllMemory) {
+    app.memoryTokens.clear();
+    app.memoryPermissions.clear();
+  } else {
+    const key = String(login || app.user?.login || '').trim().toLowerCase();
+    if (key) {
+      app.memoryTokens.delete(key);
+      app.memoryPermissions.delete(key);
+    }
+  }
+  app.token = null;
+  app.gh = null;
+  app.tokenPermissions = emptyGitHubTokenPermissions(reason);
+  if (app.user && !$('#appScreen')?.hidden) {
+    renderGitHubPermissionsUI();
+  }
+}
+
 function errorText(err) {
+  if (err instanceof AuthPolicyError) {
+    return err.message || 'Authentication policy error.';
+  }
   if (err instanceof GitHubError) {
-    if (err.status === 401) return t('errBadToken');
+    if (err.status === 401) {
+      if (app.token) clearActiveGitHubCredentials('BAD_TOKEN');
+      return t('errBadToken');
+    }
+    if (err.message === 'CORS_ASSET_BLOCKED') return t('dlApiOldBuildError');
     if (err.isRateLimit) return t('errRateLimit', { reset: formatRateLimitReset(err) });
     if (err.status === 403) return err.message.includes('Resource not accessible') ? t('errPermission') : t('errForbidden');
     if (err.status === 404) return t('errNotFound');
@@ -865,26 +1123,35 @@ async function resolveOrCreateWorkspaceRepo(gh, user, isPrivate = true, notifyOn
   return info;
 }
 
-async function connect(token, isPrivate = true, remember = false) {
+async function connect(token, isPrivate = true, remember = false, authMethod = 'classic_token', tokenPermissions = null) {
   const gh = createGitHub(token);
+  const perms = tokenPermissions?.hasToken ? tokenPermissions : await inspectGitHubTokenPermissions(token).catch(() => emptyGitHubTokenPermissions('UNVERIFIED'));
   const user = await gh.getUser();
   const info = await resolveOrCreateWorkspaceRepo(gh, user, isPrivate, true);
 
   resetAccountWorkspaceState();
   app.demoMode = false;
+  app.authMethod = normalizeAuthMethod(authMethod);
+  app.accountStatus = 'active';
   app.token = token;
+  app.tokenPermissions = perms;
+  app.memoryTokens.set(String(user.login).toLowerCase(), token);
+  app.memoryPermissions.set(String(user.login).toLowerCase(), perms);
   app.gh = gh;
   app.user = user;
   app.repo = info.full_name;
   app.repoIsPrivate = info.private !== false;
+  app.repoVerified = true;
   app.branch = info.default_branch || 'main';
   ensureAccountMigration();
-  saveSession({ token, repo: info.full_name }, remember);
+  saveSession({ login: user.login, repo: info.full_name, authMethod: app.authMethod, repoIsPrivate: app.repoIsPrivate }, remember);
   upsertSavedAccount({
     login: user.login,
     name: user.name || '',
     avatarUrl: user.avatar_url || '',
     token,
+    tokenPermissions: perms,
+    authMethod: app.authMethod,
     repo: info.full_name,
     branch: app.branch,
     repoIsPrivate: app.repoIsPrivate,
@@ -893,6 +1160,10 @@ async function connect(token, isPrivate = true, remember = false) {
 }
 
 async function afterConnect() {
+  if (app.systemSettings.maintenanceModeEnabled) {
+    showScreen('maintenance');
+    return;
+  }
   setBootStatus('settingUpWorkspace');
   showScreen('boot');
   await ensureWorkflowInstalled();
@@ -1064,14 +1335,23 @@ async function applyUrlRepoLaunchIfPending() {
 }
 
 function enterDemoMode() {
+  if (app.systemSettings.maintenanceModeEnabled) {
+    showScreen('maintenance');
+    return;
+  }
   app.demoMode = true;
+  app.authMethod = null;
   app.token = null;
   app.gh = null;
+  app.tokenPermissions = emptyGitHubTokenPermissions('DEMO_MODE');
+  app.repoVerified = false;
   app.user = { login: 'demo-studio' };
   app.repo = `demo/${DEFAULT_BUILD_REPO}`;
   app.branch = 'main';
   const banner = $('#demoBanner');
   if (banner) banner.hidden = false;
+  const oauthBanner = $('#oauthRepoBanner');
+  if (oauthBanner) oauthBanner.hidden = true;
 
   const existingLocal = Object.values(readLocalApps());
   if (existingLocal.length === 0) {
@@ -1100,21 +1380,27 @@ function enterDemoMode() {
   $('#repoName').textContent = `demo/${DEFAULT_BUILD_REPO}`;
   showScreen('app');
   showPanel('projects');
+  renderGitHubPermissionsUI();
   refreshApps().catch(() => undefined);
   applyUrlRepoLaunchIfPending().catch(() => undefined);
 }
 
 function enterApp() {
+  if (app.systemSettings.maintenanceModeEnabled) {
+    showScreen('maintenance');
+    return;
+  }
   app.demoMode = false;
   const banner = $('#demoBanner');
   if (banner) banner.hidden = true;
-  $('#whoami').textContent = `@${app.user.login}`;
-  $('#repoName').textContent = app.repo;
+  $('#whoami').textContent = `@${app.user?.login || 'user'}`;
+  $('#repoName').textContent = app.repo || `${app.user?.login || 'user'}/${DEFAULT_BUILD_REPO}`;
+  renderGitHubPermissionsUI();
   showScreen('app');
   showPanel('projects');
-  loadRepoList().catch(() => undefined);
+  if (app.gh) loadRepoList().catch(() => undefined);
   refreshApps().catch(() => undefined);
-  refreshHistory().catch(() => undefined);
+  if (app.gh && canReadTargetRepo()) refreshHistory().catch(() => undefined);
   applyUrlRepoLaunchIfPending().catch(() => undefined);
 }
 
@@ -1184,7 +1470,13 @@ function fillSelect(sel, items, placeholderKey) {
 async function loadRepoList() {
   if (!app.gh) return;
   if (!app.repoList) {
-    app.repoList = await withGithubSpinner(() => app.gh.listRepos());
+    if (hasGhCap('listPrivateRepos') || hasGhCap('uploadSourcePublic')) {
+      app.repoList = await withGithubSpinner(() => app.gh.listRepos());
+    } else if (app.user?.login) {
+      app.repoList = await withGithubSpinner(() => app.gh.listPublicRepos(app.user.login));
+    } else {
+      app.repoList = [];
+    }
   }
   fillSelect($('#repoSelect'), app.repoList.map((r) => ({ value: r.full_name, label: r.full_name })), 'pickRepo');
 }
@@ -1823,7 +2115,11 @@ async function persistDraftToRepo(profile) {
   if (idx >= 0) app.apps[idx] = profile;
   else app.apps.unshift(profile);
 
-  if (!app.demoMode && app.gh && app.repo && navigator.onLine !== false) {
+  if (!app.demoMode && navigator.onLine !== false) {
+    syncProjectToFirebase(profile).catch(() => {});
+  }
+
+  if (!app.demoMode && canWriteTargetRepo() && app.repo && navigator.onLine !== false) {
     const path = `.ghbuilder/apps/${profile.id}.json`;
     try {
       const existing = await app.gh.getContent(app.repo, path);
@@ -2114,10 +2410,29 @@ async function startBuild(v) {
     versionCode: v.versionCode,
     versionName: v.versionName,
     sourceType: v.source,
+    outputFormat: v.outputFormat,
+    buildVariant: normalizeBuildVariant(v.buildVariant),
     runLabel,
     pendingCount: true,
+    recordedOutcome: false,
     createdAt: new Date().toISOString(),
   });
+
+  syncProjectToFirebase(appProfile).catch(() => {});
+  recordBuildToFirebase({
+    buildId: id,
+    projectId: profileSlug,
+    appName: v.appName,
+    packageName: v.packageName,
+    versionCode: v.versionCode,
+    versionName: v.versionName,
+    source: v.source,
+    outputFormat: v.outputFormat,
+    buildVariant: normalizeBuildVariant(v.buildVariant),
+    status: 'queued',
+    runLabel,
+  }).catch(() => {});
+
   return { id, runLabel };
 }
 
@@ -2138,7 +2453,34 @@ function watchBuild(id, runLabel) {
       if (run && run.status === 'completed') {
         app.polls.delete(id);
         const ok = run.conclusion === 'success';
-        if (ok) recordSuccessfulBuildOnce(id);
+        if (ok) {
+          recordSuccessfulBuildOnce(id, {
+            runId: run.id,
+            logUrl: SAFE_LINK.test(run.html_url) ? run.html_url : null,
+          });
+        } else {
+          const meta = readMeta();
+          const m = meta[id] || {};
+          recordBuildToFirebase({
+            buildId: id,
+            appName: m.appName || run.display_title || 'App',
+            packageName: m.packageName || '',
+            source: m.sourceType || 'website',
+            outputFormat: m.outputFormat || 'apk',
+            buildVariant: m.buildVariant || 'release',
+            status: 'completed',
+            conclusion: run.conclusion || 'failure',
+            runId: run.id,
+            logUrl: SAFE_LINK.test(run.html_url) ? run.html_url : null,
+            failureReason: `GitHub Actions conclusion: ${run.conclusion || 'failure'}`,
+          }).catch(() => {});
+          try {
+            if (meta[id]) {
+              meta[id] = { ...meta[id], pendingCount: false, recordedOutcome: true };
+              localStorage.setItem(accountStorageKey(META_KEY), JSON.stringify(meta));
+            }
+          } catch { /* ignore */ }
+        }
         notify(ok ? t('buildOk') : t('buildFail'), !ok);
         await refreshHistory();
         await refreshApps();
@@ -2169,7 +2511,7 @@ function updateArchiveChipLabel() {
 }
 
 async function refreshApps() {
-  if (app.demoMode || !app.gh || !app.repo) {
+  if (app.demoMode || !app.gh || !app.repo || !canReadTargetRepo()) {
     const byKey = { ...readLocalApps() };
     const archiveByKey = { ...readLocalArchive() };
     const activeArchive = purgeExpiredArchiveItems(Object.values(archiveByKey));
@@ -2451,7 +2793,7 @@ async function archiveProject(item) {
   renderFilteredProjects();
   notify(t('archiveMovedNotice', { name: item.appName || item.packageName || 'Project' }));
 
-  if (!app.demoMode && app.gh && app.repo && navigator.onLine !== false) {
+  if (!app.demoMode && canWriteTargetRepo() && app.repo && navigator.onLine !== false) {
     const archivePath = `.ghbuilder/archive/${key}.json`;
     try {
       const existingArch = await app.gh.getContent(app.repo, archivePath);
@@ -2772,7 +3114,12 @@ async function openKeystoreModal(item) {
     notify(t('demoCloudNotice'));
     return;
   }
-  if (!app.gh || !app.repo || !item?.packageName) return;
+  if (!app.gh || !app.repo || !canReadTargetRepo()) {
+    notify('Authorize GitHub repository access in Settings to read saved release keystores.', true);
+    showPanel('settings');
+    return;
+  }
+  if (!item?.packageName) return;
   const overlay = $('#keystoreOverlay');
   const loading = $('#ksLoading');
   const empty = $('#ksEmptyMsg');
@@ -2856,7 +3203,11 @@ async function refreshHistory() {
     if (app.activeProject) renderWorkspaceBuilds();
     return;
   }
-  if (!app.gh || !app.repo) return;
+  if (!app.gh || !app.repo || !canReadTargetRepo()) {
+    renderHistoryItems(app.runs || [], $('#historyList'), $('#historyEmpty'));
+    if (app.activeProject) renderWorkspaceBuilds();
+    return;
+  }
   const sk = $('#historySkeleton');
   const showSk = $('#historyList').childElementCount === 0;
   if (showSk && sk) {
@@ -2922,10 +3273,17 @@ async function refreshHistory() {
         }
         if (matchedId) seenTags.add(matchedId);
         seenTags.add(title);
-        if (matchedId && matchedMeta?.pendingCount && r.status === 'completed' && r.conclusion === 'success') {
-          recordSuccessfulBuildOnce(matchedId);
-        }
         const dlEntry = (matchedId ? byTag.get(matchedId) : null) ?? byTitle.get(title) ?? null;
+        if (matchedId && matchedMeta?.pendingCount && r.status === 'completed' && r.conclusion === 'success') {
+          recordSuccessfulBuildOnce(matchedId, {
+            name: matchedMeta?.appName || title,
+            source: matchedMeta?.sourceType || 'website',
+            runId: r.id,
+            logUrl: SAFE_LINK.test(r.html_url) ? r.html_url : null,
+            downloadApk: dlEntry?.apk || null,
+            downloadAab: dlEntry?.aab || null,
+          });
+        }
         return {
           id: matchedId || title,
           runId: r.id,
@@ -2978,6 +3336,10 @@ async function refreshHistory() {
 
     const activeRuns = items.filter((it) => it.runId && it.status !== 'completed').slice(0, 3);
     const recentFailed = items.filter((it) => it.runId && it.status === 'completed' && it.conclusion !== 'success').slice(0, 3);
+    const canFetchArtifacts = hasGhCap('accessPrivateArtifacts') || (!app.repoIsPrivate && hasGhCap('accessPublicArtifacts'));
+    const artifactTargets = canFetchArtifacts
+      ? items.filter((it) => it.runId && it.status === 'completed').slice(0, 5)
+      : [];
     await Promise.all([
       ...activeRuns.map(async (it) => {
         try {
@@ -3012,6 +3374,18 @@ async function refreshHistory() {
               break;
             }
           }
+        } catch { /* ignore */ }
+      }),
+      ...artifactTargets.map(async (it) => {
+        try {
+          const arts = await app.gh.listRunArtifacts(app.repo, it.runId);
+          it.artifacts = (arts || [])
+            .filter((a) => a && !a.expired && a.archive_download_url && SAFE_LINK.test(a.archive_download_url))
+            .map((a) => ({
+              id: a.id,
+              name: String(a.name || 'build-artifact'),
+              archive_download_url: a.archive_download_url,
+            }));
         } catch { /* ignore */ }
       }),
     ]);
@@ -3165,6 +3539,26 @@ function renderHistoryItems(items, list, emptyEl) {
         ),
       );
     }
+    if (Array.isArray(item.artifacts) && item.artifacts.length > 0 && app.gh?.downloadRunArtifact && !app.demoMode) {
+      for (const art of item.artifacts.slice(0, 3)) {
+        const artBtn = document.createElement('button');
+        artBtn.type = 'button';
+        artBtn.className = 'btn';
+        artBtn.textContent = `Artifact: ${art.name}.zip`;
+        artBtn.addEventListener('click', async () => {
+          setBusy(artBtn, true, t('downloadingFile'));
+          try {
+            const blob = await app.gh.downloadRunArtifact(art.archive_download_url);
+            downloadBlob(blob, `${safePkgSlug(art.name)}.zip`);
+          } catch (err) {
+            notify(errorText(err), true);
+          } finally {
+            setBusy(artBtn, false);
+          }
+        });
+        actions.appendChild(artBtn);
+      }
+    }
     if (item.logUrl) {
       const a = document.createElement('a');
       a.className = 'btn';
@@ -3256,6 +3650,244 @@ function renderAccountsList() {
   }
 }
 
+function hasGhCap(cap) {
+  return Boolean(!app.demoMode && app.gh && app.token && app.tokenPermissions?.hasToken && app.tokenPermissions?.capabilities?.[cap]);
+}
+
+function canWriteTargetRepo(isPrivate = app.repoIsPrivate) {
+  if (app.demoMode || !app.gh || !app.token || !app.tokenPermissions?.hasToken) return false;
+  return isPrivate ? hasGhCap('uploadSourcePrivate') : hasGhCap('uploadSourcePublic');
+}
+
+function canReadTargetRepo(isPrivate = app.repoIsPrivate) {
+  if (app.demoMode || !app.gh || !app.token || !app.tokenPermissions?.hasToken) return false;
+  return isPrivate ? hasGhCap('listPrivateRepos') : hasGhCap('listPublicRepos');
+}
+
+function renderGitHubPermissionsUI() {
+  const perms = app.tokenPermissions || emptyGitHubTokenPermissions('UNINITIALIZED');
+  const canBuildTarget = canWriteTargetRepo(app.repoIsPrivate) && hasGhCap('dispatchWorkflow');
+  const isOAuthOrGoogle = app.authMethod === 'github_oauth' || app.authMethod === 'google';
+
+  const oauthBanner = $('#oauthRepoBanner');
+  if (oauthBanner) {
+    oauthBanner.hidden = Boolean(app.demoMode || !isOAuthOrGoogle || canBuildTarget);
+    const bannerText = $('#oauthRepoBannerText');
+    if (bannerText) {
+      if (app.authMethod === 'google' && !app.token) {
+        bannerText.textContent = 'Signed in via Google. Authorize GitHub OAuth (Public + Actions or Private + Actions) or add a Classic Token to run builds.';
+      } else if (!app.token) {
+        bannerText.textContent = 'GitHub OAuth session restored across reload — OAuth tokens stay memory-only (never stored in RTDB or localStorage). Re-authorize in 1 click or add a Classic Token to build.';
+      } else if (app.repoIsPrivate && hasGhCap('uploadSourcePublic') && hasGhCap('dispatchWorkflow') && !hasGhCap('uploadSourcePrivate')) {
+        bannerText.textContent = `Workspace ${app.repo || 'BDTOOL'} is Private, so public_repo cannot push to it. Authorize Private + Actions (repo, workflow) or switch workspace visibility.`;
+      } else {
+        bannerText.textContent = t('oauthRepoBannerText');
+      }
+    }
+    const pubBtn = $('#oauthBannerReauthPublicBtn');
+    const fullBtn = $('#oauthBannerReauthFullBtn');
+    const oauthEnabled = Boolean(app.systemSettings.githubOAuthEnabled);
+    if (pubBtn) pubBtn.hidden = !oauthEnabled;
+    if (fullBtn) fullBtn.hidden = !oauthEnabled;
+  }
+
+  const card = $('#githubPermissionsCard');
+  if (!card) return;
+  const badge = $('#permHeaderBadge');
+  const summary = $('#permSummaryText');
+  const scopesRow = $('#permScopesRow');
+  const opsList = $('#permOpsList');
+  const reauthPub = $('#reauthPublicBtn');
+  const reauthFull = $('#reauthFullBtn');
+
+  if (reauthPub) reauthPub.hidden = Boolean(app.demoMode || !app.systemSettings.githubOAuthEnabled);
+  if (reauthFull) reauthFull.hidden = Boolean(app.demoMode || !app.systemSettings.githubOAuthEnabled);
+
+  if (app.demoMode) {
+    if (badge) {
+      badge.textContent = 'Demo Mode';
+      badge.className = 'status-tag warn';
+    }
+    if (summary) summary.textContent = 'Demo Workspace runs offline previews only. Connect GitHub OAuth or a Classic Token for live GitHub API access.';
+  } else if (!perms.hasToken) {
+    if (badge) {
+      badge.textContent = 'Identity Only (No Token)';
+      badge.className = 'status-tag warn';
+    }
+    if (summary) {
+      summary.textContent = app.authMethod === 'github_oauth'
+        ? 'No active GitHub OAuth access token in tab memory (cleared on reload for security). Re-authorize GitHub OAuth below or use a Classic Token.'
+        : 'No active GitHub token in tab memory. Authorize GitHub OAuth below or add a Classic Token.';
+    }
+  } else if (canBuildTarget) {
+    if (badge) {
+      badge.textContent = hasGhCap('uploadSourcePrivate') ? 'Full Private + Actions' : 'Public + Actions';
+      badge.className = 'status-tag ok';
+    }
+    if (summary) {
+      summary.textContent = `Verified directly against api.github.com (${app.authMethod === 'github_oauth' ? 'GitHub OAuth' : 'Classic PAT'}). Workspace ${app.repo || 'BDTOOL'} is authorized for builds.`;
+    }
+  } else {
+    if (badge) {
+      badge.textContent = 'Read-Only / Partial';
+      badge.className = 'status-tag warn';
+    }
+    if (summary) {
+      summary.textContent = perms.scopesHeaderPresent
+        ? 'GitHub token verified with limited scopes. Authorize Public + Actions (public_repo, workflow) or Full Private + Actions (repo, workflow) to build.'
+        : 'GitHub did not expose x-oauth-scopes header; write operations stay locked until verified scopes are granted.';
+    }
+  }
+
+  if (scopesRow) {
+    scopesRow.replaceChildren();
+    if (perms.hasToken && perms.scopes.length > 0) {
+      for (const sc of perms.scopes) {
+        const chip = document.createElement('span');
+        chip.className = 'scope-chip is-granted';
+        chip.textContent = sc;
+        scopesRow.appendChild(chip);
+      }
+    } else {
+      const chip = document.createElement('span');
+      chip.className = 'scope-chip';
+      chip.textContent = perms.hasToken ? 'No verified x-oauth-scopes' : 'No active memory token';
+      scopesRow.appendChild(chip);
+    }
+  }
+
+  if (opsList) {
+    opsList.replaceChildren();
+    const ops = [
+      {
+        label: 'GitHub Identity & Profile',
+        ok: hasGhCap('identity'),
+        detail: hasGhCap('identity') ? 'Authorized' : 'Unavailable',
+      },
+      {
+        label: 'List Repositories',
+        ok: hasGhCap('listPublicRepos'),
+        detail: hasGhCap('listPrivateRepos')
+          ? 'Authorized (Public + Private)'
+          : hasGhCap('listPublicRepos')
+            ? 'Authorized (Public Only)'
+            : 'Unavailable',
+      },
+      {
+        label: 'Create Workspace / App Repo',
+        ok: hasGhCap('createPrivateRepo') || hasGhCap('createPublicRepo'),
+        detail: hasGhCap('createPrivateRepo')
+          ? 'Authorized (Public + Private)'
+          : hasGhCap('createPublicRepo')
+            ? 'Authorized (Public Only)'
+            : 'Unavailable (needs public_repo or repo)',
+      },
+      {
+        label: `Upload Source & Drafts (${app.repoIsPrivate ? 'Private' : 'Public'} BDTOOL)`,
+        ok: canWriteTargetRepo(),
+        detail: canWriteTargetRepo()
+          ? 'Authorized'
+          : `Unavailable (needs ${app.repoIsPrivate ? 'repo' : 'public_repo'})`,
+      },
+      {
+        label: 'Dispatch GitHub Actions Builds (workflow)',
+        ok: hasGhCap('dispatchWorkflow'),
+        detail: hasGhCap('dispatchWorkflow') ? 'Authorized' : 'Unavailable (needs workflow + repo)',
+      },
+      {
+        label: 'Access Actions Build Artifacts',
+        ok: hasGhCap('accessPrivateArtifacts') || (!app.repoIsPrivate && hasGhCap('accessPublicArtifacts')),
+        detail: hasGhCap('accessPrivateArtifacts')
+          ? 'Authorized (Public + Private)'
+          : hasGhCap('accessPublicArtifacts')
+            ? 'Authorized (Public Only)'
+            : 'Unavailable',
+      },
+      {
+        label: 'Access GitHub Releases (APK / AAB)',
+        ok: hasGhCap('accessPrivateReleases') || (!app.repoIsPrivate && hasGhCap('accessPublicReleases')),
+        detail: hasGhCap('accessPrivateReleases')
+          ? 'Authorized (Public + Private)'
+          : hasGhCap('accessPublicReleases')
+            ? 'Authorized (Public Only)'
+            : 'Unavailable',
+      },
+    ];
+    for (const op of ops) {
+      const li = document.createElement('li');
+      li.className = 'perm-op-item';
+      const lbl = document.createElement('span');
+      lbl.className = 'perm-op-label';
+      lbl.textContent = op.label;
+      const st = document.createElement('span');
+      st.className = `status-tag ${op.ok ? 'ok' : 'bad'}`;
+      st.textContent = op.detail;
+      li.append(lbl, st);
+      opsList.appendChild(li);
+    }
+  }
+}
+
+async function handleGitHubReauthorize(scopeTier, btn = null) {
+  if (app.systemSettings.maintenanceModeEnabled) {
+    showScreen('maintenance');
+    return;
+  }
+  if (!app.systemSettings.githubOAuthEnabled) {
+    notify('GitHub OAuth is currently disabled by the administrator.', true);
+    return;
+  }
+  setBusy(btn, true);
+  try {
+    const res = await reauthorizeGitHubOAuthFirebase(scopeTier);
+    if (res?.redirected) return;
+    if (!applyOAuthSyncSession(res)) return;
+
+    if (app.gh && app.user?.login && (hasGhCap('createPublicRepo') || hasGhCap('createPrivateRepo'))) {
+      const preferPrivate = scopeTier === 'full_workspace' && hasGhCap('createPrivateRepo');
+      let targetIsPrivate = preferPrivate;
+      const existing = await app.gh.getRepo(`${app.user.login}/${DEFAULT_BUILD_REPO}`).catch(() => null);
+      if (existing) {
+        app.repo = existing.full_name;
+        app.repoIsPrivate = existing.private !== false;
+        app.branch = existing.default_branch || 'main';
+        app.repoVerified = true;
+        targetIsPrivate = app.repoIsPrivate;
+      } else {
+        let info;
+        try {
+          info = await resolveOrCreateWorkspaceRepo(app.gh, app.user, preferPrivate, true);
+        } catch (repoErr) {
+          if (!preferPrivate && repoErr instanceof GitHubError && repoErr.status === 422) {
+            throw new Error(`Repository ${app.user.login}/${DEFAULT_BUILD_REPO} already exists as Private. Authorize Private + Actions (repo, workflow) to access it.`);
+          }
+          throw repoErr;
+        }
+        app.repo = info.full_name;
+        app.repoIsPrivate = info.private !== false;
+        app.branch = info.default_branch || 'main';
+        app.repoVerified = true;
+        targetIsPrivate = app.repoIsPrivate;
+      }
+
+      if (canWriteTargetRepo(targetIsPrivate) && hasGhCap('dispatchWorkflow')) {
+        await ensureWorkflowInstalled();
+      }
+      app.repoList = null;
+      await applySwitchedWorkspace();
+      notify(`GitHub scopes verified: ${(app.tokenPermissions?.scopes || []).join(', ') || 'identity only'}`);
+    } else {
+      notify('GitHub returned an identity-only token without repository permissions. Try Classic Token or accept repo/workflow scopes on GitHub.', true);
+    }
+  } catch (err) {
+    if (err?.code !== 'OAUTH_CANCELLED') {
+      notify(errorText(err), true);
+    }
+  } finally {
+    setBusy(btn, false);
+  }
+}
+
 async function applySwitchedWorkspace() {
   const banner = $('#demoBanner');
   if (banner) banner.hidden = true;
@@ -3265,42 +3897,64 @@ async function applySwitchedWorkspace() {
   await Promise.all([
     loadRepoList().catch(() => undefined),
     refreshApps().catch(() => undefined),
-    refreshHistory().catch(() => undefined),
+    canReadTargetRepo() ? refreshHistory().catch(() => undefined) : Promise.resolve(),
   ]);
 }
 
 async function switchAccount(login, btn = null) {
   const entry = readSavedAccounts().find((a) => a.login.toLowerCase() === String(login || '').toLowerCase());
   if (!entry) return;
+  const key = entry.login.toLowerCase();
+  const memToken = app.memoryTokens.get(key);
+  if (!memToken) {
+    notify(t('enterToken'), true);
+    showScreen('login');
+    setTimeout(() => $('#tokenInput')?.focus(), 80);
+    return;
+  }
   setBusy(btn, true);
   try {
-    const gh = createGitHub(entry.token);
+    const gh = createGitHub(memToken);
+    const perms = app.memoryPermissions.get(key) || await inspectGitHubTokenPermissions(memToken).catch(() => emptyGitHubTokenPermissions('UNVERIFIED'));
     const user = await gh.getUser();
     const info = await resolveOrCreateWorkspaceRepo(gh, user, entry.repoIsPrivate !== false, false);
 
     resetAccountWorkspaceState();
     app.demoMode = false;
-    app.token = entry.token;
+    app.authMethod = normalizeAuthMethod(entry.authMethod);
+    app.token = memToken;
+    app.tokenPermissions = perms;
+    app.memoryPermissions.set(String(user.login).toLowerCase(), perms);
     app.gh = gh;
     app.user = user;
     app.repo = info.full_name;
     app.repoIsPrivate = info.private !== false;
+    app.repoVerified = true;
     app.branch = info.default_branch || 'main';
     ensureAccountMigration();
-    saveSession({ token: entry.token, repo: info.full_name }, Boolean(entry.remember));
+    saveSession({ login: user.login, repo: info.full_name, authMethod: app.authMethod, repoIsPrivate: app.repoIsPrivate }, Boolean(entry.remember));
     upsertSavedAccount({
       ...entry,
       login: user.login,
       name: user.name || entry.name || '',
       avatarUrl: user.avatar_url || entry.avatarUrl || '',
+      token: memToken,
+      tokenPermissions: perms,
+      authMethod: app.authMethod,
       repo: info.full_name,
       branch: app.branch,
       repoIsPrivate: app.repoIsPrivate,
     });
-    await ensureWorkflowInstalled();
+    if (canWriteTargetRepo() && hasGhCap('dispatchWorkflow')) {
+      await ensureWorkflowInstalled();
+    }
     await applySwitchedWorkspace();
     notify(t('accountSwitchedNotice', { login: user.login }));
   } catch (err) {
+    if (err instanceof GitHubError && err.status === 401) {
+      app.memoryTokens.delete(key);
+      app.memoryPermissions.delete(key);
+    }
     notify(errorText(err), true);
   } finally {
     setBusy(btn, false);
@@ -3315,11 +3969,12 @@ async function deleteSavedAccountFlow(login, btn = null) {
     notify(t('accountRemovedNotice', { login }));
     return;
   }
-  if (remaining.length > 0) {
-    await switchAccount(remaining[0].login, btn);
+  const nextWithMem = remaining.find((a) => app.memoryTokens.has(a.login.toLowerCase()));
+  if (nextWithMem) {
+    await switchAccount(nextWithMem.login, btn);
     notify(t('accountRemovedNotice', { login }));
   } else {
-    logout();
+    await logout();
     notify(t('accountRemovedNotice', { login }));
   }
 }
@@ -3329,6 +3984,16 @@ function renderSettings() {
     ? (app.user.name ? `${app.user.name} (@${app.user.login})` : `@${app.user.login}`)
     : '';
   $('#settingsUser').textContent = display;
+  const authMethodEl = $('#settingsAuthMethod');
+  if (authMethodEl) {
+    authMethodEl.textContent = app.demoMode
+      ? 'Demo Workspace'
+      : app.authMethod === 'github_oauth'
+        ? (app.token ? 'GitHub OAuth (Memory Token)' : 'GitHub OAuth (Firebase Session)')
+        : app.authMethod === 'google'
+          ? 'Google Login (Firebase)'
+          : 'GitHub Classic Token (Memory)';
+  }
   $('#settingsRepo').textContent = app.repo ?? '';
   const visEl = $('#settingsRepoVis');
   if (visEl) {
@@ -3336,25 +4001,47 @@ function renderSettings() {
   }
   const toggleBtn = $('#toggleRepoVisBtn');
   if (toggleBtn) {
-    toggleBtn.hidden = Boolean(app.demoMode || !app.gh);
+    toggleBtn.hidden = Boolean(app.demoMode || !hasGhCap('uploadSourcePrivate'));
     const key = app.repoIsPrivate ? 'switchToPublicBtn' : 'switchToPrivateBtn';
     toggleBtn.dataset.i18n = key;
     toggleBtn.textContent = t(key);
   }
+  renderGitHubPermissionsUI();
   renderAccountsList();
   updateBuildCounterUI(app.totalBuilds);
   updatePwaInstallUI();
 }
 
-function logout() {
+async function logout() {
   clearSession();
+  app.memoryTokens.clear();
+  app.memoryPermissions.clear();
   resetAccountWorkspaceState();
   if ($('#demoBanner')) $('#demoBanner').hidden = true;
+  if ($('#oauthRepoBanner')) $('#oauthRepoBanner').hidden = true;
   Object.assign(app, {
-    token: null, gh: null, repo: null, repoIsPrivate: true, user: null, demoMode: false,
+    token: null,
+    gh: null,
+    tokenPermissions: emptyGitHubTokenPermissions('SIGNED_OUT'),
+    authMethod: null,
+    firebaseUser: null,
+    accountStatus: 'active',
+    repo: null,
+    repoIsPrivate: true,
+    repoVerified: false,
+    user: null,
+    demoMode: false,
   });
-  $('#tokenInput').value = '';
-  showScreen('login');
+  await signOutFirebaseUser().catch(() => {});
+  if ($('#tokenInput')) $('#tokenInput').value = '';
+  if ($('#loginError')) $('#loginError').textContent = '';
+  if ($('#oauthError')) $('#oauthError').textContent = '';
+  if ($('#googleError')) $('#googleError').textContent = '';
+  if (app.systemSettings.maintenanceModeEnabled) {
+    showScreen('maintenance');
+  } else {
+    showScreen('login');
+  }
 }
 
 /* ============ ল্যান্ডিং পেজ ডুয়াল-মোড অ্যানিমেটেড শোকেস ============ */
@@ -3513,8 +4200,141 @@ $('#langSelect').addEventListener('change', (e) => {
   if (!$('#panel-settings').hidden) renderSettings();
 });
 
+async function hydrateOAuthWorkspaceState() {
+  if (!app.gh || !app.user?.login || app.demoMode) return;
+  try {
+    const info = await app.gh.getRepo(`${app.user.login}/${DEFAULT_BUILD_REPO}`);
+    if (info) {
+      app.repo = info.full_name;
+      app.repoIsPrivate = info.private !== false;
+      app.branch = info.default_branch || 'main';
+      app.repoVerified = true;
+      $('#repoName').textContent = app.repo;
+      if (canWriteTargetRepo(app.repoIsPrivate) && hasGhCap('dispatchWorkflow')) {
+        await ensureWorkflowInstalled().catch(() => undefined);
+      }
+      renderGitHubPermissionsUI();
+      if (canReadTargetRepo(app.repoIsPrivate)) {
+        refreshApps().catch(() => undefined);
+        refreshHistory().catch(() => undefined);
+      }
+    } else if (hasGhCap('createPublicRepo') && !hasGhCap('createPrivateRepo')) {
+      app.repoIsPrivate = false;
+      renderGitHubPermissionsUI();
+    }
+  } catch { /* keep identity-only state cleanly */ }
+}
+
+function applyOAuthSyncSession(res) {
+  const profile = res?.profile || {};
+  const acctStatus = res?.status?.accountStatus || res?.status?.approvalStatus || 'active';
+  if (acctStatus === 'suspended' || acctStatus === 'rejected') {
+    clearActiveGitHubCredentials('ACCOUNT_SUSPENDED', { clearAllMemory: true });
+    showStatusGate('suspended');
+    return false;
+  }
+  if (acctStatus === 'pending') {
+    clearActiveGitHubCredentials('ACCOUNT_PENDING', { clearAllMemory: true });
+    showStatusGate('pending');
+    return false;
+  }
+
+  resetAccountWorkspaceState();
+  app.demoMode = false;
+  app.authMethod = res.authMethod === 'google' ? 'google' : 'github_oauth';
+  app.accountStatus = acctStatus;
+  app.firebaseUser = res.firebaseUser || null;
+
+  const perms = res.tokenPermissions || emptyGitHubTokenPermissions(res.githubAccessToken ? 'UNVERIFIED' : 'NO_OAUTH_ACCESS_TOKEN');
+  const ghToken = perms.hasToken && res.githubAccessToken ? String(res.githubAccessToken).trim() : null;
+  const fallbackHandle = profile.email ? String(profile.email).split('@')[0] : 'bdtool-user';
+  const login = String(perms.profile?.githubUsername || profile.githubUsername || profile.displayName || fallbackHandle).replace(/\s+/g, '');
+
+  app.token = ghToken;
+  app.tokenPermissions = perms;
+  app.gh = ghToken ? createGitHub(ghToken) : null;
+  if (ghToken) {
+    app.memoryTokens.set(login.toLowerCase(), ghToken);
+    app.memoryPermissions.set(login.toLowerCase(), perms);
+  }
+  app.user = {
+    login,
+    name: perms.profile?.displayName || profile.displayName || login,
+    avatar_url: perms.profile?.avatarUrl || profile.avatarUrl || '',
+  };
+  app.repo = `${login}/${DEFAULT_BUILD_REPO}`;
+  app.repoIsPrivate = !(perms.hasPublicRepo && !perms.hasPrivateRepo);
+  app.repoVerified = false;
+  app.branch = 'main';
+  ensureAccountMigration();
+  saveSession({ login, repo: app.repo, authMethod: app.authMethod, repoIsPrivate: app.repoIsPrivate }, true);
+
+  enterApp();
+  hydrateOAuthWorkspaceState().catch(() => undefined);
+  notify(t('oauthSignedInNotice', { login }));
+  return true;
+}
+
+async function handleFirebaseSignInClick(btn, errMount, signInFn) {
+  if (app.systemSettings.maintenanceModeEnabled) {
+    showScreen('maintenance');
+    return;
+  }
+  if (errMount) errMount.textContent = '';
+  setBusy(btn, true);
+  try {
+    const res = await signInFn();
+    if (res?.redirected) return;
+    applyOAuthSyncSession(res);
+  } catch (err) {
+    if (err?.code === 'OAUTH_CANCELLED') {
+      /* user cancelled popup */
+    } else {
+      clearActiveGitHubCredentials('OAUTH_FAILED', { clearAllMemory: true });
+      if (err instanceof AuthPolicyError && err.code === 'ADMIN_PORTAL_ONLY') {
+        await signOutFirebaseUser().catch(() => {});
+        showStatusGate('admin_only', err.message);
+      } else if (err instanceof AuthPolicyError && err.code === 'REGISTRATION_DISABLED') {
+        await signOutFirebaseUser().catch(() => {});
+        showStatusGate('reg_closed', err.message);
+      } else if (err instanceof AuthPolicyError && (err.code === 'ACCOUNT_SUSPENDED' || err.code === 'ACCOUNT_REJECTED')) {
+        await signOutFirebaseUser().catch(() => {});
+        showStatusGate('suspended', err.message);
+      } else if (errMount) {
+        errMount.textContent = errorText(err);
+      }
+    }
+  } finally {
+    setBusy(btn, false);
+  }
+}
+
+$('#googleSignInBtn')?.addEventListener('click', (e) => {
+  if (!app.systemSettings.googleLoginEnabled) {
+    if ($('#googleError')) $('#googleError').textContent = 'Google Login is currently disabled by the administrator.';
+    return;
+  }
+  handleFirebaseSignInClick(e.currentTarget, $('#googleError'), signInWithGoogleFirebase);
+});
+
+$('#githubOAuthBtn')?.addEventListener('click', (e) => {
+  if (!app.systemSettings.githubOAuthEnabled) {
+    if ($('#oauthError')) $('#oauthError').textContent = 'GitHub OAuth login is currently disabled by the administrator.';
+    return;
+  }
+  handleFirebaseSignInClick(e.currentTarget, $('#oauthError'), signInWithGitHubOAuthFirebase);
+});
+
 $('#loginForm').addEventListener('submit', async (e) => {
   e.preventDefault();
+  if (app.systemSettings.maintenanceModeEnabled) {
+    showScreen('maintenance');
+    return;
+  }
+  if (!app.systemSettings.classicTokenEnabled) {
+    $('#loginError').textContent = 'GitHub Classic Token login is currently disabled by the administrator.';
+    return;
+  }
   const token = $('#tokenInput').value.trim();
   const visRadio = $('#loginForm').querySelector('input[name="wsVisibility"]:checked');
   const isPrivate = (visRadio?.value ?? 'private') !== 'public';
@@ -3524,11 +4344,37 @@ $('#loginForm').addEventListener('submit', async (e) => {
   const btn = e.submitter ?? e.target.querySelector('button[type="submit"]');
   setBusy(btn, true);
   try {
-    await connect(token, isPrivate, remember);
+    const verifyRes = await verifyClassicTokenDirect(token);
+    const verifyStatus = verifyRes?.status?.accountStatus || verifyRes?.status?.approvalStatus;
+    if (verifyStatus === 'pending') {
+      $('#tokenInput').value = '';
+      showStatusGate('pending');
+      return;
+    }
+    await connect(token, isPrivate, remember, 'classic_token', verifyRes?.tokenPermissions || null);
     $('#tokenInput').value = '';
     await afterConnect();
   } catch (err) {
-    app.token = null;
+    clearActiveGitHubCredentials('CLASSIC_TOKEN_FAILED');
+    app.user = null;
+    app.repo = null;
+    app.repoVerified = false;
+    if (err instanceof AuthPolicyError && err.code === 'ADMIN_PORTAL_ONLY') {
+      $('#tokenInput').value = '';
+      await signOutFirebaseUser().catch(() => {});
+      showStatusGate('admin_only', err.message);
+      return;
+    }
+    if (err instanceof AuthPolicyError && err.code === 'REGISTRATION_DISABLED') {
+      $('#tokenInput').value = '';
+      showStatusGate('reg_closed', err.message);
+      return;
+    }
+    if (err instanceof AuthPolicyError && (err.code === 'ACCOUNT_SUSPENDED' || err.code === 'ACCOUNT_REJECTED')) {
+      $('#tokenInput').value = '';
+      showStatusGate('suspended', err.message);
+      return;
+    }
     showScreen('login');
     $('#loginError').textContent = errorText(err);
   } finally {
@@ -3549,6 +4395,10 @@ $('#addAccountTokenVisBtn')?.addEventListener('click', () => {
 
 $('#addAccountForm')?.addEventListener('submit', async (e) => {
   e.preventDefault();
+  if (!app.systemSettings.classicTokenEnabled) {
+    if ($('#addAccountError')) $('#addAccountError').textContent = 'Classic Token access is disabled by the administrator.';
+    return;
+  }
   const token = ($('#addAccountToken')?.value || '').trim();
   const isPrivate = ($('#addAccountVis')?.value || 'private') !== 'public';
   const remember = Boolean($('#addAccountRemember')?.checked);
@@ -3561,21 +4411,56 @@ $('#addAccountForm')?.addEventListener('submit', async (e) => {
   const btn = $('#addAccountSubmit') || e.submitter;
   setBusy(btn, true);
   try {
-    await connect(token, isPrivate, remember);
+    const verifyRes = await verifyClassicTokenDirect(token);
+    const verifyStatus = verifyRes?.status?.accountStatus || verifyRes?.status?.approvalStatus;
+    if (verifyStatus === 'pending') {
+      if ($('#addAccountToken')) $('#addAccountToken').value = '';
+      showStatusGate('pending');
+      return;
+    }
+    await connect(token, isPrivate, remember, 'classic_token', verifyRes?.tokenPermissions || null);
     if ($('#addAccountToken')) $('#addAccountToken').value = '';
     await ensureWorkflowInstalled();
     await applySwitchedWorkspace();
     notify(t('accountAddedNotice', { login: app.user.login }));
   } catch (err) {
-    if (errEl) errEl.textContent = errorText(err);
-    notify(errorText(err), true);
+    const msg = errorText(err);
+    if (errEl) errEl.textContent = msg;
+    notify(msg, true);
   } finally {
     setBusy(btn, false);
   }
 });
 
+$('#oauthRepoBannerBtn')?.addEventListener('click', () => {
+  showPanel('settings');
+  setTimeout(() => $('#addAccountToken')?.focus(), 120);
+});
+$('#oauthBannerReauthPublicBtn')?.addEventListener('click', (e) => handleGitHubReauthorize('public_workspace', e.currentTarget));
+$('#oauthBannerReauthFullBtn')?.addEventListener('click', (e) => handleGitHubReauthorize('full_workspace', e.currentTarget));
+$('#reauthPublicBtn')?.addEventListener('click', (e) => handleGitHubReauthorize('public_workspace', e.currentTarget));
+$('#reauthFullBtn')?.addEventListener('click', (e) => handleGitHubReauthorize('full_workspace', e.currentTarget));
+
+$('#statusRefreshBtn')?.addEventListener('click', async (e) => {
+  const btn = e.currentTarget;
+  setBusy(btn, true);
+  try {
+    await boot();
+  } finally {
+    setBusy(btn, false);
+  }
+});
+
+$('#statusSignOutBtn')?.addEventListener('click', () => {
+  logout();
+});
+
 $('#toggleRepoVisBtn')?.addEventListener('click', async (e) => {
   if (app.demoMode || !app.gh || !app.repo) return notify(t('demoCloudNotice'), true);
+  if (!hasGhCap('uploadSourcePrivate')) {
+    notify('Changing repository visibility requires full "repo" scope. Authorize Private + Actions in Settings or use a Classic Token.', true);
+    return;
+  }
   const btn = e.currentTarget;
   const nextPrivate = !app.repoIsPrivate;
   setBusy(btn, true);
@@ -3602,22 +4487,23 @@ $('#demoConnectBtn')?.addEventListener('click', () => {
 });
 
 $('#setupBtn').addEventListener('click', (e) => runSetup(e.currentTarget));
-$('#setupCancel').addEventListener('click', logout);
+$('#setupCancel').addEventListener('click', () => logout());
 
 $('#brandReload')?.addEventListener('click', () => window.location.reload());
 $$('.tab[data-panel]').forEach((tab) => tab.addEventListener('click', () => showPanel(tab.dataset.panel)));
-$('#logoutBtn').addEventListener('click', logout);
+$('#logoutBtn').addEventListener('click', () => logout());
 $('#forgetBtn').addEventListener('click', async () => {
   const login = !app.demoMode ? app.user?.login : '';
   if (login) {
     const remaining = removeSavedAccount(login);
-    if (remaining.length > 0) {
-      await switchAccount(remaining[0].login);
+    const nextWithMem = remaining.find((a) => app.memoryTokens.has(a.login.toLowerCase()));
+    if (nextWithMem) {
+      await switchAccount(nextWithMem.login);
       notify(t('forgotNotice'));
       return;
     }
   }
-  logout();
+  await logout();
   notify(t('forgotNotice'));
 });
 
@@ -3848,8 +4734,33 @@ $('#buildForm').addEventListener('change', (e) => {
 
 $('#buildForm').addEventListener('submit', async (e) => {
   e.preventDefault();
-  if (app.demoMode || !app.gh) {
+  if (app.systemSettings.maintenanceModeEnabled) {
+    showScreen('maintenance');
+    return;
+  }
+  if (app.accountStatus === 'pending') {
+    showStatusGate('pending');
+    return;
+  }
+  if (app.accountStatus === 'suspended') {
+    showStatusGate('suspended');
+    return;
+  }
+  if (app.demoMode) {
     notify(t('demoCloudNotice'));
+    return;
+  }
+  if (!app.gh || !app.token) {
+    notify('GitHub access token required to run cloud builds. Authorize GitHub OAuth or add a Classic Token in Settings.', true);
+    showPanel('settings');
+    return;
+  }
+  if (!canWriteTargetRepo() || !hasGhCap('dispatchWorkflow')) {
+    const missing = [];
+    if (!canWriteTargetRepo()) missing.push(app.repoIsPrivate ? 'repo' : 'public_repo');
+    if (!hasGhCap('dispatchWorkflow')) missing.push('workflow');
+    notify(`Missing GitHub OAuth scope(s): ${missing.join(', ')}. Authorize in Settings to upload code and trigger builds.`, true);
+    showPanel('settings');
     return;
   }
   const err = $('#buildError');
@@ -3860,6 +4771,15 @@ $('#buildForm').addEventListener('submit', async (e) => {
   try {
     const v = await collectValues(e.target);
     showPushModal(0.06, t('pushPreparing'));
+    if (!app.repoVerified) {
+      const wantPrivate = app.repoIsPrivate && hasGhCap('createPrivateRepo');
+      const info = await resolveOrCreateWorkspaceRepo(app.gh, app.user, wantPrivate, true);
+      app.repo = info.full_name;
+      app.repoIsPrivate = info.private !== false;
+      app.branch = info.default_branch || 'main';
+      app.repoVerified = true;
+    }
+    await ensureWorkflowInstalled();
     const { id, runLabel } = await startBuild(v);
     await new Promise((r) => setTimeout(r, 260));
     hidePushModal();
@@ -4088,6 +5008,18 @@ $('#createPublicRepoBtn')?.addEventListener('click', async (e) => {
   }
   const visVal = $('#pubRepoVisSelect')?.value || 'public';
   const isPrivate = visVal === 'private';
+  if (isPrivate && !hasGhCap('createPrivateRepo')) {
+    notify('Creating a private repository requires "repo" scope. Authorize Private + Actions in Settings.', true);
+    return;
+  }
+  if (!isPrivate && !hasGhCap('createPublicRepo')) {
+    notify('Creating a public repository requires "public_repo" or "repo" scope. Authorize Public + Actions in Settings.', true);
+    return;
+  }
+  if (!hasGhCap('dispatchWorkflow')) {
+    notify('Pushing GitHub Actions workflows requires "workflow" scope. Authorize in Settings.', true);
+    return;
+  }
   const description = ($('#pubRepoDescInput')?.value || '').trim();
   const btn = e.currentTarget;
   const resultBox = $('#pubRepoResult');
@@ -4318,53 +5250,118 @@ $$('[data-ks-copy]').forEach((btn) => {
 
 /* ============ শুরু ============ */
 applyStatic();
+scrubLegacySessionTokens();
 updateBuildCounterUI(app.totalBuilds);
 initFirebaseStats((count) => {
   updateBuildCounterUI(count);
 });
 
+async function waitForInitialAuthReady() {
+  const clients = await getFirebaseClients();
+  if (!clients?.auth || !clients?.authMod?.onAuthStateChanged) return null;
+  if (clients.auth.currentUser) return clients.auth.currentUser;
+  return new Promise((resolve) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        try { unsub(); } catch { /* ignore */ }
+        resolve(clients.auth.currentUser || null);
+      }
+    }, 2200);
+    const unsub = clients.authMod.onAuthStateChanged(clients.auth, (user) => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        try { unsub(); } catch { /* ignore */ }
+        resolve(user || null);
+      }
+    });
+  });
+}
+
 async function boot() {
-  const session = readSession();
-  if (!session?.token || !session?.repo) {
-    showScreen('login');
+  setBootStatus('bootLoading');
+  showScreen('boot');
+
+  try {
+    const policy = await fetchPublicPolicyAndAnnouncements();
+    applySystemPolicyToUI(policy.settings);
+    renderAnnouncements(policy.announcements);
+    if (Number.isFinite(policy.totalBuilds) && policy.totalBuilds !== null) {
+      updateBuildCounterUI(policy.totalBuilds);
+    }
+  } catch { /* fallback defaults already active */ }
+
+  if (!app.policyUnsub) {
+    app.policyUnsub = subscribePublicPolicyAndAnnouncements({
+      onSettings: (settings) => applySystemPolicyToUI(settings),
+      onAnnouncements: (anns) => renderAnnouncements(anns),
+    });
+  }
+
+  if (app.systemSettings.maintenanceModeEnabled) {
+    showScreen('maintenance');
     return;
   }
-  setBootStatus('connectingGitHub');
-  showScreen('boot');
+
+  let redirectErrMsg = '';
   try {
-    const remembered = Boolean((() => { try { return localStorage.getItem(SESSION_KEY); } catch { return null; } })());
-    const gh = createGitHub(session.token);
-    const user = await gh.getUser();
-    const isLegacySessionRepo = session.repo.toLowerCase().endsWith('/ghbuilder-studio');
-    const info = isLegacySessionRepo
-      ? await resolveOrCreateWorkspaceRepo(gh, user, true, false)
-      : await gh.getRepo(session.repo);
-    if (!info) throw new Error(t('errNotFound'));
-    if (!info.permissions?.push) throw new Error(t('errPermission'));
-    app.demoMode = false;
-    app.token = session.token;
-    app.gh = gh;
-    app.user = user;
-    app.repo = info.full_name;
-    app.repoIsPrivate = info.private !== false;
-    app.branch = info.default_branch || 'main';
-    ensureAccountMigration();
-    upsertSavedAccount({
-      login: user.login,
-      name: user.name || '',
-      avatarUrl: user.avatar_url || '',
-      token: session.token,
-      repo: info.full_name,
-      branch: app.branch,
-      repoIsPrivate: app.repoIsPrivate,
-      remember: remembered,
-    });
-    await afterConnect();
-  } catch (err) {
-    clearSession();
-    showScreen('login');
-    $('#loginError').textContent = t('previousFailed', { error: errorText(err) });
+    const redirectRes = await completeRedirectOAuthIfPresent();
+    if (redirectRes?.error) {
+      const err = redirectRes.error;
+      clearActiveGitHubCredentials('OAUTH_REDIRECT_FAILED', { clearAllMemory: true });
+      if (err instanceof AuthPolicyError && err.code === 'ADMIN_PORTAL_ONLY') {
+        await signOutFirebaseUser().catch(() => {});
+        showStatusGate('admin_only', err.message);
+        return;
+      }
+      if (err instanceof AuthPolicyError && err.code === 'REGISTRATION_DISABLED') {
+        await signOutFirebaseUser().catch(() => {});
+        showStatusGate('reg_closed', err.message);
+        return;
+      }
+      if (err instanceof AuthPolicyError && (err.code === 'ACCOUNT_SUSPENDED' || err.code === 'ACCOUNT_REJECTED')) {
+        await signOutFirebaseUser().catch(() => {});
+        showStatusGate('suspended', err.message);
+        return;
+      }
+      redirectErrMsg = errorText(err);
+    } else if (redirectRes && (redirectRes.profile || redirectRes.uid)) {
+      applyOAuthSyncSession(redirectRes);
+      return;
+    }
+  } catch { /* ignore */ }
+
+  try {
+    await waitForInitialAuthReady();
+    const sessionSync = await syncFirebaseSessionIfSignedIn();
+    if (sessionSync?.error) {
+      const err = sessionSync.error;
+      clearActiveGitHubCredentials('SESSION_SYNC_FAILED', { clearAllMemory: true });
+      if (err instanceof AuthPolicyError && err.code === 'ADMIN_PORTAL_ONLY') {
+        await signOutFirebaseUser().catch(() => {});
+        showStatusGate('admin_only', err.message);
+        return;
+      }
+      if (err instanceof AuthPolicyError && (err.code === 'ACCOUNT_SUSPENDED' || err.code === 'ACCOUNT_REJECTED')) {
+        await signOutFirebaseUser().catch(() => {});
+        showStatusGate('suspended', err.message);
+        return;
+      }
+    } else if ((sessionSync?.authMethod === 'github_oauth' || sessionSync?.authMethod === 'google') && (sessionSync?.profile || sessionSync?.uid)) {
+      if (applyOAuthSyncSession(sessionSync)) return;
+      return;
+    }
+  } catch { /* ignore */ }
+
+  // Classic Tokens are strictly memory-only across full page reloads.
+  readSession();
+  if (redirectErrMsg && $('#oauthError')) {
+    $('#oauthError').textContent = redirectErrMsg;
   }
+  showScreen('login');
 }
 
 boot();
+

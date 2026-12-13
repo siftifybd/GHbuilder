@@ -23,7 +23,7 @@ import {
   normalizeOfflineMode,
   normalizeOrientation,
   normalizeVersionCode,
-} from './validate.js?v=14';
+} from './validate.js?v=16';
 
 const DENSITIES = ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi'];
 const ENC = new TextEncoder();

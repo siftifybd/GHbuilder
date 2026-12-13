@@ -1,23 +1,24 @@
 {
-  "firestore": {
-    "rules": "firestore.rules"
+  "database": {
+    "rules": "database.rules.json"
   },
   "hosting": {
-    "site": "ghbuilder",
-    "public": ".",
+    "site": "golden-ripsaw-449503-c9",
+    "public": "dist",
+    "cleanUrls": true,
     "ignore": [
       "firebase.json",
-      "firestore.rules",
+      "database.rules.json",
       ".firebaserc",
       ".*",
       "**/.*",
       "**/node_modules/**",
       "tests/**",
       "docs/**",
+      "scripts/**",
       "server.js",
       "package.json",
       "package-lock.json",
-      "bun.lock",
       "action.yml",
       "README.md",
       "LICENSE"

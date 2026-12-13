@@ -1,17 +1,12 @@
-export const FIREBASE_CONFIG = Object.freeze({
-  apiKey: 'AIzaSyB9HemcaXLHEyJuxKuBLa-Hh4Pp_A1uzYo',
-  authDomain: 'apk-builder-gh.firebaseapp.com',
-  projectId: 'apk-builder-gh',
-  storageBucket: 'apk-builder-gh.firebasestorage.app',
-  messagingSenderId: '249667040465',
-  appId: '1:249667040465:web:906d683c981302f036c1f0',
-  measurementId: 'G-TV9T1YQMLZ',
-});
+import {
+  FIREBASE_CONFIG,
+  getFirebaseClients,
+} from './firebase-config.js?v=17';
 
-const FIREBASE_SDK_BASE = 'https://www.gstatic.com/firebasejs/11.6.0';
+export { FIREBASE_CONFIG };
+
 const CACHE_KEY = 'ghb.totalBuildsCache';
-const STATS_COLLECTION = 'stats';
-const STATS_DOC = 'builds';
+const RTDB_STATS_PATH = 'system/publicStats/totalBuilds';
 
 /**
  * Formats total build count:
@@ -59,28 +54,6 @@ function writeCachedTotalBuilds(count) {
   }
 }
 
-let sdkPromise = null;
-
-async function getFirebaseClient() {
-  if (typeof window === 'undefined') return null;
-  if (!sdkPromise) {
-    sdkPromise = (async () => {
-      try {
-        const [{ initializeApp, getApps }, firestoreMod] = await Promise.all([
-          import(`${FIREBASE_SDK_BASE}/firebase-app.js`),
-          import(`${FIREBASE_SDK_BASE}/firebase-firestore.js`),
-        ]);
-        const app = getApps().length ? getApps()[0] : initializeApp(FIREBASE_CONFIG);
-        const db = firestoreMod.getFirestore(app);
-        return { app, db, firestoreMod };
-      } catch {
-        return null;
-      }
-    })();
-  }
-  return sdkPromise;
-}
-
 export function initFirebaseStats(onCount) {
   const cached = readCachedTotalBuilds();
   if (cached !== null && typeof onCount === 'function') {
@@ -90,14 +63,14 @@ export function initFirebaseStats(onCount) {
   let unsub = null;
   let cancelled = false;
 
-  getFirebaseClient().then((client) => {
-    if (cancelled || !client) return;
-    const { db, firestoreMod } = client;
-    const ref = firestoreMod.doc(db, STATS_COLLECTION, STATS_DOC);
-    unsub = firestoreMod.onSnapshot(
-      ref,
+  getFirebaseClients().then((clients) => {
+    if (cancelled || !clients?.db || !clients?.dbMod) return;
+    const { db, dbMod } = clients;
+    const statsRef = dbMod.ref(db, RTDB_STATS_PATH);
+    unsub = dbMod.onValue(
+      statsRef,
       (snap) => {
-        const raw = snap.exists() ? snap.data()?.total : 0;
+        const raw = snap.exists() ? snap.val() : 0;
         const count = Math.max(0, Math.floor(Number(raw) || 0));
         writeCachedTotalBuilds(count);
         if (typeof onCount === 'function') onCount(count);
@@ -117,19 +90,14 @@ export function initFirebaseStats(onCount) {
 }
 
 export async function incrementTotalBuildCount() {
-  const client = await getFirebaseClient();
-  if (!client) return false;
-  const { db, firestoreMod } = client;
-  const ref = firestoreMod.doc(db, STATS_COLLECTION, STATS_DOC);
   try {
-    await firestoreMod.setDoc(
-      ref,
-      {
-        total: firestoreMod.increment(1),
-        updatedAt: firestoreMod.serverTimestamp(),
-      },
-      { merge: true },
-    );
+    const clients = await getFirebaseClients();
+    if (!clients?.auth?.currentUser || !clients?.db || !clients?.dbMod?.runTransaction) {
+      return false;
+    }
+    const { db, dbMod } = clients;
+    const statsRef = dbMod.ref(db, RTDB_STATS_PATH);
+    await dbMod.runTransaction(statsRef, (curr) => Math.max(0, Math.floor(Number(curr) || 0)) + 1);
     return true;
   } catch {
     return false;

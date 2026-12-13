@@ -109,7 +109,8 @@ In **Build & Sign**:
    - **Root directory:** `/`
    - **Build command:** `npm run build`
    - **Build output directory:** `dist`
-4. Deploy — your live site will be available at `https://<cloudflare-project-name>.pages.dev`.
+4. Deploy — your live site will be available at `https://bdtoolbox.pages.dev/` and the Admin Panel at `https://bdtoolbox.pages.dev/admin`.
+5. For complete Firebase (`golden-ripsaw-449503-c9`) Authentication, Realtime Database rules, App Check, and First Super Admin manual setup instructions, see **[`docs/FIREBASE_AND_CLOUDFLARE_SETUP.md`](./FIREBASE_AND_CLOUDFLARE_SETUP.md)**.
 
 ---
 
