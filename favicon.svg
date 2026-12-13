@@ -1,5 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <rect width="64" height="64" rx="16" fill="#1d4ed8"/>
-  <path d="M32 13L50 45H14L32 13Z" fill="#ffffff" fill-opacity="0.95"/>
-  <path d="M32 25L40 40H24L32 25Z" fill="#1d4ed8"/>
+  <defs>
+    <linearGradient id="bdBg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1d4ed8"/>
+      <stop offset="55%" stop-color="#1e3a8a"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="bdCyan" x1="14" y1="14" x2="50" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#22d3ee"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="url(#bdBg)"/>
+  <path d="M21 15H15.5A2.5 2.5 0 0 0 13 17.5V46.5A2.5 2.5 0 0 0 15.5 49H21" stroke="url(#bdCyan)" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M43 15H48.5A2.5 2.5 0 0 1 51 17.5V46.5A2.5 2.5 0 0 1 48.5 49H43" stroke="url(#bdCyan)" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M25.5 24.5L32 18L38.5 24.5" stroke="url(#bdCyan)" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M21.5 26H27.2C29.8 26 31.4 27.3 31.4 29.4C31.4 30.8 30.6 31.9 29.3 32.4C30.9 32.9 31.9 34.2 31.9 36C31.9 38.4 30 40 27 40H21.5V26ZM24.9 31.5H26.9C28 31.5 28.6 30.9 28.6 30C28.6 29.1 28 28.6 26.9 28.6H24.9V31.5ZM24.9 37.3H27C28.2 37.3 28.9 36.7 28.9 35.6C28.9 34.6 28.2 34 27 34H24.9V37.3Z" fill="#ffffff"/>
+  <path d="M33.8 29.5H37.8C41.4 29.5 43.6 31.7 43.6 35.2C43.6 38.8 41.4 41 37.8 41H33.8V29.5ZM37.1 38.2H37.7C39.6 38.2 40.5 37.1 40.5 35.2C40.5 33.4 39.6 32.3 37.7 32.3H37.1V38.2Z" fill="#ffffff" fill-opacity="0.96"/>
 </svg>

@@ -66,16 +66,12 @@ async function getFirebaseClient() {
   if (!sdkPromise) {
     sdkPromise = (async () => {
       try {
-        const [{ initializeApp, getApps }, firestoreMod, analyticsMod] = await Promise.all([
+        const [{ initializeApp, getApps }, firestoreMod] = await Promise.all([
           import(`${FIREBASE_SDK_BASE}/firebase-app.js`),
           import(`${FIREBASE_SDK_BASE}/firebase-firestore.js`),
-          import(`${FIREBASE_SDK_BASE}/firebase-analytics.js`),
         ]);
         const app = getApps().length ? getApps()[0] : initializeApp(FIREBASE_CONFIG);
         const db = firestoreMod.getFirestore(app);
-        analyticsMod.isSupported().then((ok) => {
-          if (ok) analyticsMod.getAnalytics(app);
-        }).catch(() => {});
         return { app, db, firestoreMod };
       } catch {
         return null;

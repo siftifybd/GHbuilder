@@ -124,3 +124,85 @@ test('downloadReleaseAsset prefers CORS-free git/blobs raw URL when available an
   }
 });
 
+test('request detects GitHub API rate-limit (429 / 403) and 422 validation errors with metadata', async () => {
+  const originalFetch = globalThis.fetch;
+  let mockResponse = null;
+  globalThis.fetch = async () => mockResponse;
+
+  try {
+    const gh = createGitHub('ghp_test');
+
+    mockResponse = {
+      ok: false,
+      status: 403,
+      headers: new Headers({ 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1900000000' }),
+      async json() {
+        return { message: 'API rate limit exceeded' };
+      },
+    };
+    await assert.rejects(
+      () => gh.getUser(),
+      (err) => err instanceof GitHubError && err.isRateLimit === true && err.code === 'RATE_LIMIT' && err.rateLimitReset === '1900000000',
+    );
+
+    mockResponse = {
+      ok: false,
+      status: 429,
+      headers: new Headers({ 'retry-after': '60' }),
+      async json() {
+        return { message: 'Too many requests' };
+      },
+    };
+    await assert.rejects(
+      () => gh.getUser(),
+      (err) => err instanceof GitHubError && err.isRateLimit === true && err.retryAfter === '60',
+    );
+
+    mockResponse = {
+      ok: false,
+      status: 422,
+      headers: new Headers(),
+      async json() {
+        return {
+          message: 'Repository creation failed.',
+          errors: [{ message: 'name already exists on this account' }],
+        };
+      },
+    };
+    await assert.rejects(
+      () => gh.createRepo('BDTOOL', { isPrivate: true }),
+      (err) => err instanceof GitHubError && err.status === 422 && err.code === 'VALIDATION_FAILED' && err.message.includes('name already exists on this account'),
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('createRepo sends exact requested BDTOOL repository name and BDTOOL description', async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, body: JSON.parse(init.body) });
+    return {
+      ok: true,
+      status: 201,
+      async json() {
+        return { full_name: 'mdapon/BDTOOL', private: true, default_branch: 'main' };
+      },
+    };
+  };
+
+  try {
+    const gh = createGitHub('ghp_test');
+    const created = await gh.createRepo('BDTOOL', { isPrivate: true });
+    assert.equal(created.full_name, 'mdapon/BDTOOL');
+    assert.equal(calls[0].body.name, 'BDTOOL');
+    assert.equal(calls[0].body.private, true);
+    assert.equal(calls[0].body.auto_init, true);
+    assert.match(calls[0].body.description, /BDTOOL/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+

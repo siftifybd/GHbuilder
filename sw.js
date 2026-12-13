@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ghbuilder-shell-v22';
+const CACHE_NAME = 'bdtool-shell-v24';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -8,14 +8,14 @@ const SHELL_ASSETS = [
   './pwa-512x512.png',
   './pwa-maskable-512x512.png',
   './apple-touch-icon.png',
-  './css/styles.css?v=14',
-  './js/app.js?v=14',
-  './js/github.js?v=14',
-  './js/android.js?v=14',
-  './js/validate.js?v=14',
-  './js/i18n.js?v=14',
-  './js/studio-kit.js?v=14',
-  './js/firebase-stats.js?v=14',
+  './css/styles.css?v=15',
+  './js/app.js?v=15',
+  './js/github.js?v=15',
+  './js/android.js?v=15',
+  './js/validate.js?v=15',
+  './js/i18n.js?v=15',
+  './js/studio-kit.js?v=15',
+  './js/firebase-stats.js?v=15',
   './template/build-apk.yml',
 ];
 

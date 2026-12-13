@@ -1,29 +1,29 @@
-# GHbuilder
+# BD Tool (BDTOOL)
 
-> Free, zero-server web studio that converts any Website URL, HTML code, ZIP archive, or GitHub repository into a release-signed Android APK using your own private GitHub repository and GitHub Actions.
+> Cloud Android App Builder developed by MD APON that converts any Website URL, HTML code, ZIP archive, or GitHub repository into a release-signed Android APK or Google Play AAB using your own GitHub `BDTOOL` workspace repository and GitHub Actions.
 
-- **Source Repository**: https://github.com/gh-builder-android/GHbuilder
-- **Live Web Panel**: https://gh-builder-android.github.io/GHbuilder/
-- **Official Android APK Releases**: https://github.com/gh-builder-android/GHbuilder/releases
-- **License**: MIT
+- **Official Repository**: https://github.com/siftifybd/GHbuilder
+- **Developer**: MD APON
+- **Deployment Target**: Cloudflare Pages (`https://<cloudflare-project-name>.pages.dev`)
+- **License**: MIT (customized and rebranded by MD APON, based on the original MIT-licensed GHbuilder project)
 
-## What GHbuilder Does
+## What BD Tool Does
 
-GHbuilder runs 100% in the browser as a static HTML/CSS/ES module web application without any backend database or third-party build server. Users paste a GitHub Classic Personal Access Token (`repo` + `workflow` scopes), and GHbuilder:
+BD Tool runs 100% in the browser as a static HTML/CSS/ES module web application without any backend database or third-party build server. Users paste a GitHub Classic Personal Access Token (`repo` + `workflow` scopes), and BD Tool:
 
-1. Automatically creates a private GitHub repository (`ghbuilder-studio`) in the user's account on first connection.
-2. Installs the Android compilation workflow (`.github/workflows/build-apk.yml`).
-3. Accepts four build sources with zero artificial upload/asset size limits (large files and ZIPs are automatically split into chunks and reassembled in GitHub Actions):
+1. Checks if a `BDTOOL` repository already exists in the user's GitHub account; if missing, creates a GitHub repository named `BDTOOL` (Private or Public according to user choice), or reuses the existing `BDTOOL` repository without overwriting user files.
+2. Installs/updates the Android compilation workflow (`.github/workflows/build-apk.yml`).
+3. Accepts four build sources with chunked upload support (large files and ZIPs are automatically split into chunks and reassembled in GitHub Actions):
    - **Website URL** (`https://` or `http://`) -> Compiled into a native Android WebView APK with selectable permissions (Internet, Camera, Microphone, GPS Location, Storage, Android 13+ Notifications), custom status bar color, pull-to-refresh, fullscreen toggle, and offline retry UI.
    - **HTML Code** -> Compiled into an offline WebView Android APK.
    - **ZIP Archive** -> Supports Web projects (`index.html`), Vite/React/Capacitor projects, Flutter projects (`pubspec.yaml`), and native Android/Gradle projects.
    - **GitHub Repository** (public or private, full repo or subfolder) -> Auto-detects Gradle/AGP version requirements (including AGP 9.x / Gradle 9.3.1, JDK 17/21, compileSdk 36), Flutter, Capacitor/Node, and Web apps.
-4. Generates and stores a persistent per-package release keystore in `.ghbuilder/keys/` inside the user's private repository (or accepts a custom `.jks`/`.keystore` file) so v2, v3, and future app updates install directly over v1 without uninstalling, with one-click `.jks` download and credential export from **My Apps**.
-5. Cleans temporary build inputs from the repository after publishing the signed APK to a GitHub Release.
+4. Generates and stores a persistent per-package release keystore in `.ghbuilder/keys/` inside the user's `BDTOOL` repository (or accepts a custom `.jks`/`.keystore` file) so v2, v3, and future app updates install directly over v1 without uninstalling, with one-click `.jks` download and credential export from **Projects / Keystore**.
+5. Cleans temporary build inputs from the repository after publishing the signed APK/AAB to a GitHub Release.
 
 ## Typical Build Time
 
-- Cloud compilation runs on GitHub Actions Linux runners and typically takes **5 to 10 minutes** per APK build.
+- Cloud compilation runs on GitHub Actions Linux runners and typically takes **5 to 10 minutes** per APK/AAB build.
 
 ## Languages Supported
 

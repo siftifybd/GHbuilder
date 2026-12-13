@@ -37,12 +37,7 @@ test('index.html has landing & Settings Total Build elements and Firebase CSP di
   assert.match(html, /https:\/\/www\.google-analytics\.com/);
 });
 
-test('Firebase Hosting config, Firestore rules, and GitHub Action workflow are properly configured', () => {
-  const firebaseJson = JSON.parse(readFileSync(new URL('../firebase.json', import.meta.url), 'utf8'));
-  assert.equal(firebaseJson.hosting.site, 'ghbuilder');
-  assert.equal(firebaseJson.hosting.public, '.');
-  assert.ok(!firebaseJson.hosting.ignore.includes('template/**'));
-
+test('Firestore rules and telemetry config remain properly configured after Cloudflare Pages migration', () => {
   const rc = JSON.parse(readFileSync(new URL('../.firebaserc', import.meta.url), 'utf8'));
   assert.equal(rc.projects.default, 'apk-builder-gh');
 
@@ -50,19 +45,17 @@ test('Firebase Hosting config, Firestore rules, and GitHub Action workflow are p
   assert.match(rules, /match \/stats\/builds/);
   assert.match(rules, /resource\.data\.total \+ 1/);
 
-  const actionWf = readFileSync(new URL('../.github/workflows/firebase-hosting.yml', import.meta.url), 'utf8');
-  assert.match(actionWf, /FirebaseExtended\/action-hosting-deploy@v0/);
-  assert.match(actionWf, /projectId:\s*apk-builder-gh/);
-  assert.match(actionWf, /ghbuilder\.web\.app/);
+  const statsSrc = readFileSync(new URL('../js/firebase-stats.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(statsSrc, /firebase-analytics\.js/);
+  assert.doesNotMatch(statsSrc, /getAnalytics\s*\(/);
 });
 
 test('index.html exposes OpenGraph and Twitter large social preview image tags', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  const expectedImg = 'https://gh-builder-android.github.io/GHbuilder/og-image.png';
-  assert.match(html, new RegExp(`property="og:image"\\s+content="${expectedImg.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`));
-  assert.match(html, new RegExp(`property="og:image:secure_url"\\s+content="${expectedImg.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`));
+  assert.match(html, /property="og:image"\s+content="og-image\.png"/);
+  assert.match(html, /property="og:image:secure_url"\s+content="og-image\.png"/);
   assert.match(html, /property="og:image:width"\s+content="1038"/);
   assert.match(html, /property="og:image:height"\s+content="545"/);
   assert.match(html, /name="twitter:card"\s+content="summary_large_image"/);
-  assert.match(html, new RegExp(`name="twitter:image"\\s+content="${expectedImg.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`));
+  assert.match(html, /name="twitter:image"\s+content="og-image\.png"/);
 });

@@ -1,4 +1,4 @@
-# GHbuilder — এই ফাইলটি প্যানেল আপনার private repo-তে নিজে থেকে বসায়। হাতে বদলাবেন না।
+# BDTOOL (BD Tool) — Automatically managed Android build workflow. Developed by MD APON.
 name: build-apk
 run-name: ${{ inputs.run_label || inputs.build_id }}
 
@@ -18,7 +18,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: ghbuilder-${{ inputs.build_id }}
+  group: bdtool-${{ inputs.build_id }}
   cancel-in-progress: false
 
 jobs:
@@ -572,7 +572,7 @@ jobs:
               -alias "ghbuilder_key" \
               -keypass "$CREDS_JSON" \
               -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=$SAFE_PKG,O=GHbuilder,C=US"
+              -dname "CN=$SAFE_PKG,O=BDTOOL,C=US"
             cp "$KEY_FILE" "$PERSIST_DIR/keys/$SAFE_PKG.jks"
             CREDS_FOR_FP="$PERSIST_DIR/keys/$SAFE_PKG.json"
             {
@@ -1017,7 +1017,7 @@ jobs:
           safe_name = clean_seg(app_name, pkg_fallback)
           ver_fallback = f'v{ver_code}' if ver_code else '1.0.0'
           safe_ver = clean_seg(ver_name, ver_fallback)
-          print(f"{safe_name}-GHbuilder-{safe_ver}")
+          print(f"{safe_name}-BDTOOL-{safe_ver}")
           PYEOF
           )
 
@@ -1084,7 +1084,7 @@ jobs:
           fi
           if [ "${#BLOB_ARGS[@]}" -gt 0 ]; then
             if TREE_SHA=$(GIT_INDEX_FILE="$TMP_IDX" git write-tree) && \
-               COMMIT_SHA=$(printf 'GHbuilder release assets %s\n' "$BUILD_ID" | \
+               COMMIT_SHA=$(printf 'BDTOOL release assets %s\n' "$BUILD_ID" | \
                  GIT_AUTHOR_NAME="ghbuilder-bot" \
                  GIT_AUTHOR_EMAIL="ghbuilder-bot@users.noreply.github.com" \
                  GIT_COMMITTER_NAME="ghbuilder-bot" \
@@ -1098,9 +1098,9 @@ jobs:
           fi
           rm -f "$TMP_IDX"
 
-          REL_NOTES="GHbuilder দিয়ে তৈরি"
+          REL_NOTES="BDTOOL (BD Tool) দিয়ে তৈরি — Developed by MD APON"
           if [ "$BLOB_META" != "{}" ]; then
-            REL_NOTES="${REL_NOTES}"$'\n'"<!-- ghbuilder-blobs:${BLOB_META} -->"
+            REL_NOTES="${REL_NOTES}"$'\n'"<!-- bdtool-blobs:${BLOB_META} -->"
           fi
           REL_TITLE="${RUN_LABEL:-build-$BUILD_ID}"
           gh release delete "build-$BUILD_ID" -y >/dev/null 2>&1 || true

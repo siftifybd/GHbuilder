@@ -16,7 +16,7 @@ import {
 import { isZip } from '../js/validate.js';
 
 test('buildQrMatrix generates valid square finder patterns for GitHub release URLs', () => {
-  const url = 'https://github.com/octocat/ghbuilder-studio/releases/download/build-123456/app-release.apk';
+  const url = 'https://github.com/octocat/BDTOOL/releases/download/build-123456/app-release.apk';
   const grid = buildQrMatrix(url);
   assert.ok(Array.isArray(grid) && grid.length >= 29);
   assert.equal(grid.length, grid[0].length);
@@ -116,6 +116,8 @@ test('GHBridge snippets, README badge markdown, and build annotation translator 
   assert.ok(GHBRIDGE_SNIPPETS.length >= 6);
   const badge = generateGhbuilderBadgeMarkdown({ repo: 'octocat/Hello-World' });
   assert.match(badge.markdown, /\?repo=octocat%2FHello-World/);
+  assert.match(badge.markdown, /BD Tool/);
+  assert.match(badge.markdown, /Build%20APK-BDTOOL/);
   assert.match(badge.html, /<a href=/);
 
   assert.match(translateBuildAnnotation('Keystore was tampered with, or password was incorrect'), /Keystore/);
@@ -142,6 +144,8 @@ test('generatePublicRepoBundle outputs README badge, self-contained GitHub Actio
   assert.match(webBundle.files.get('README.md'), /\?repo=alice%2Fshop-app/);
   const wfText = webBundle.files.get('.github/workflows/android-apk.yml');
   assert.doesNotMatch(wfText, /gh-builder-android\/GHbuilder@v1/);
+  assert.match(wfText, /Build Android App \(BDTOOL\)/);
+  assert.match(wfText, /-BDTOOL-/);
   assert.match(wfText, /gradle\/actions\/setup-gradle@v4/);
   assert.match(wfText, /platforms;android-36/);
   assert.match(wfText, /gradle bundleRelease -PghbNoAbiSplit=true/);

@@ -10,10 +10,55 @@ const BASE_HEADERS = {
 export const WORKFLOW_FILE = 'build-apk.yml';
 
 export class GitHubError extends Error {
-  constructor(status, message) {
+  constructor(status, message, extra = {}) {
     super(message);
     this.status = status;
+    this.code = extra.code || null;
+    this.isRateLimit = Boolean(extra.isRateLimit);
+    this.rateLimitReset = extra.rateLimitReset || '';
+    this.retryAfter = extra.retryAfter || '';
+    this.errors = Array.isArray(extra.errors) ? extra.errors : [];
   }
+}
+
+async function buildHttpError(res) {
+  let body = null;
+  try {
+    body = await res.json();
+  } catch { /* ignore */ }
+  let message = typeof body?.message === 'string' ? body.message : '';
+  const errors = Array.isArray(body?.errors) ? body.errors : [];
+  const remaining = res.headers?.get?.('x-ratelimit-remaining');
+  const rateLimitReset = res.headers?.get?.('x-ratelimit-reset') || '';
+  const retryAfter = res.headers?.get?.('retry-after') || '';
+  const isRateLimit = res.status === 429 || (res.status === 403 && (remaining === '0' || /rate limit/i.test(message)));
+
+  let code = 'API_ERROR';
+  if (res.status === 401) {
+    code = 'BAD_TOKEN';
+    if (!message) message = 'Bad credentials';
+  } else if (isRateLimit) {
+    code = 'RATE_LIMIT';
+  } else if (res.status === 403) {
+    code = 'FORBIDDEN';
+    if (!message) message = 'Forbidden';
+  } else if (res.status === 404) {
+    code = 'NOT_FOUND';
+  } else if (res.status === 422) {
+    code = 'VALIDATION_FAILED';
+    const detail = errors.map((e) => e?.message || e?.code).filter(Boolean).join('; ');
+    if (detail && (!message || !message.includes(detail))) {
+      message = message ? `${message} (${detail})` : detail;
+    }
+  }
+
+  return new GitHubError(res.status, message || `GitHub error ${res.status}`, {
+    code,
+    isRateLimit,
+    rateLimitReset,
+    retryAfter,
+    errors,
+  });
 }
 
 export function bytesToBase64(bytes) {
@@ -57,11 +102,7 @@ export function createGitHub(token) {
       referrerPolicy: 'no-referrer',
     });
     if (!res.ok) {
-      let message = '';
-      try { message = (await res.json()).message || ''; } catch { /* ignore */ }
-      if (res.status === 401) message = 'Token বৈধ নয় বা মেয়াদ শেষ';
-      if (res.status === 403 && !message) message = 'অনুমতি নেই';
-      throw new GitHubError(res.status, message || `GitHub ত্রুটি ${res.status}`);
+      throw await buildHttpError(res);
     }
     if (res.status === 204) return null;
     return res.json();
@@ -129,7 +170,7 @@ export function createGitHub(token) {
         throw err;
       }
     },
-    async createRepo(name, { description = 'GHbuilder Android APK workspace', isPrivate = true } = {}) {
+    async createRepo(name, { description = 'BDTOOL Android APK & AAB workspace — managed by BD Tool', isPrivate = true } = {}) {
       const repo = await request('/user/repos', {
         method: 'POST',
         body: { name, private: Boolean(isPrivate), auto_init: true, description },
@@ -235,11 +276,7 @@ export function createGitHub(token) {
           referrerPolicy: 'no-referrer',
         });
         if (!blobRes.ok) {
-          let message = '';
-          try { message = (await blobRes.json()).message || ''; } catch { /* ignore */ }
-          if (blobRes.status === 401) message = 'Token বৈধ নয় বা মেয়াদ শেষ';
-          if (blobRes.status === 403 && !message) message = 'অনুমতি নেই';
-          throw new GitHubError(blobRes.status, message || `GitHub ত্রুটি ${blobRes.status}`);
+          throw await buildHttpError(blobRes);
         }
         return blobRes.blob();
       }
@@ -263,11 +300,7 @@ export function createGitHub(token) {
         throw err;
       }
       if (!res.ok) {
-        let message = '';
-        try { message = (await res.json()).message || ''; } catch { /* ignore */ }
-        if (res.status === 401) message = 'Token বৈধ নয় বা মেয়াদ শেষ';
-        if (res.status === 403 && !message) message = 'অনুমতি নেই';
-        throw new GitHubError(res.status, message || `GitHub ত্রুটি ${res.status}`);
+        throw await buildHttpError(res);
       }
       return res.blob();
     },

@@ -1,8 +1,8 @@
-/* GHbuilder Project-First Studio Panel — Zero inline scripts, strict DOM escaping via textContent. */
-import { createGitHub, base64ToBytes, GitHubError } from './github.js?v=14';
-import { generateProject, sealProjectAssets } from './android.js?v=14';
-import { getLang, setLang, t, applyStatic, LANGS, LANG_NAMES } from './i18n.js?v=14';
-import { formatTotalBuildDisplay, incrementTotalBuildCount, initFirebaseStats, readCachedTotalBuilds } from './firebase-stats.js?v=14';
+/* BD Tool (BDTOOL) Project-First Studio Panel — Zero inline scripts, strict DOM escaping via textContent. */
+import { createGitHub, base64ToBytes, GitHubError } from './github.js?v=15';
+import { generateProject, sealProjectAssets } from './android.js?v=15';
+import { getLang, setLang, t, applyStatic, LANGS, LANG_NAMES } from './i18n.js?v=15';
+import { formatTotalBuildDisplay, incrementTotalBuildCount, initFirebaseStats, readCachedTotalBuilds } from './firebase-stats.js?v=15';
 import {
   GHBRIDGE_SNIPPETS,
   HTML_STARTER_TEMPLATES,
@@ -17,7 +17,7 @@ import {
   generatePublicRepoBundle,
   renderQrSvgElement,
   translateBuildAnnotation,
-} from './studio-kit.js?v=14';
+} from './studio-kit.js?v=15';
 import {
   ADMOB_APP_RE,
   ADMOB_UNIT_RE,
@@ -49,10 +49,10 @@ import {
   normalizeWebsiteUrl,
   parseGithubRepoRef,
   partitionArchivedItems,
-} from './validate.js?v=14';
+} from './validate.js?v=15';
 
 const WORKFLOW_PATH = '.github/workflows/build-apk.yml';
-const DEFAULT_BUILD_REPO = 'ghbuilder-studio';
+const DEFAULT_BUILD_REPO = 'BDTOOL';
 const SESSION_KEY = 'ghb.session';
 const ACCOUNTS_KEY = 'ghb.accounts';
 const ACCOUNTS_MIGRATED_KEY = 'ghb.accounts.migrated';
@@ -712,9 +712,25 @@ function closeMobilePreview() {
   $('#previewBackdrop')?.classList.remove('is-open');
 }
 
+function formatRateLimitReset(err) {
+  if (err?.rateLimitReset) {
+    const epochMs = Number(err.rateLimitReset) * 1000;
+    if (Number.isFinite(epochMs) && epochMs > Date.now()) {
+      const mins = Math.max(1, Math.ceil((epochMs - Date.now()) / 60000));
+      return `${mins} min`;
+    }
+  }
+  if (err?.retryAfter) {
+    const secs = Number(err.retryAfter);
+    if (Number.isFinite(secs) && secs > 0) return `${Math.max(1, Math.ceil(secs))}s`;
+  }
+  return 'a few minutes';
+}
+
 function errorText(err) {
   if (err instanceof GitHubError) {
     if (err.status === 401) return t('errBadToken');
+    if (err.isRateLimit) return t('errRateLimit', { reset: formatRateLimitReset(err) });
     if (err.status === 403) return err.message.includes('Resource not accessible') ? t('errPermission') : t('errForbidden');
     if (err.status === 404) return t('errNotFound');
     return err.message || t('errGeneric', { status: err.status });
@@ -761,15 +777,15 @@ async function ensureWorkflowInstalled() {
       await app.gh.putContent(
         app.repo,
         'README.md',
-        ENC.encode('# GHbuilder Workspace\n\nRepository managed by GHbuilder for building signed Android APKs & Play Store bundles.\n'),
-        'GHbuilder: initialize workspace',
+        ENC.encode('# BDTOOL Workspace\n\nThis repository is managed by BD Tool for creating Android APK and AAB builds using GitHub Actions.\n\nDeveloped by MD APON.\n'),
+        'BDTOOL: initialize workspace',
       );
     }
     await app.gh.putContent(
       app.repo,
       WORKFLOW_PATH,
       ENC.encode(tpl),
-      'GHbuilder: install/update build workflow',
+      'BDTOOL: install/update build workflow',
       existing?.sha,
     );
     notify(t('setupDone'));
@@ -823,18 +839,36 @@ function resetAccountWorkspaceState() {
   clearUpdateMode();
 }
 
-async function connect(token, isPrivate = true, remember = false) {
-  const gh = createGitHub(token);
-  const user = await gh.getUser();
+async function resolveOrCreateWorkspaceRepo(gh, user, isPrivate = true, notifyOnCreate = true) {
   const targetRepo = `${user.login}/${DEFAULT_BUILD_REPO}`;
   let info = await gh.getRepo(targetRepo);
 
   if (!info) {
-    notify(t('creatingWorkspace'));
-    info = await gh.createRepo(DEFAULT_BUILD_REPO, { isPrivate: Boolean(isPrivate) });
+    if (notifyOnCreate) notify(t('creatingWorkspace'));
+    try {
+      info = await gh.createRepo(DEFAULT_BUILD_REPO, { isPrivate: Boolean(isPrivate) });
+    } catch (err) {
+      if (err instanceof GitHubError && err.status === 422) {
+        const existing = await gh.getRepo(targetRepo);
+        if (existing) {
+          info = existing;
+        } else {
+          throw err;
+        }
+      } else {
+        throw err;
+      }
+    }
   }
 
-  if (!info.permissions || !info.permissions.push) throw new Error(t('errPermission'));
+  if (!info?.permissions?.push) throw new Error(t('errPermission'));
+  return info;
+}
+
+async function connect(token, isPrivate = true, remember = false) {
+  const gh = createGitHub(token);
+  const user = await gh.getUser();
+  const info = await resolveOrCreateWorkspaceRepo(gh, user, isPrivate, true);
 
   resetAccountWorkspaceState();
   app.demoMode = false;
@@ -890,7 +924,7 @@ function makeDemoSeedProjects() {
     {
       id: 'demo-news-app',
       appName: 'Daily Pulse News',
-      packageName: 'com.ghbuilder.dailypulse',
+      packageName: 'com.bdtool.dailypulse',
       versionName: '2.1.0',
       versionCode: 4,
       minSdk: 24,
@@ -935,7 +969,7 @@ function makeDemoSeedProjects() {
     {
       id: 'demo-shop-web',
       appName: 'FreshMart Store',
-      packageName: 'com.ghbuilder.freshmart',
+      packageName: 'com.bdtool.freshmart',
       versionName: '1.0.0',
       versionCode: 1,
       minSdk: 24,
@@ -1034,7 +1068,7 @@ function enterDemoMode() {
   app.token = null;
   app.gh = null;
   app.user = { login: 'demo-studio' };
-  app.repo = 'demo/ghbuilder-studio';
+  app.repo = `demo/${DEFAULT_BUILD_REPO}`;
   app.branch = 'main';
   const banner = $('#demoBanner');
   if (banner) banner.hidden = false;
@@ -1057,13 +1091,13 @@ function enterDemoMode() {
       failedHint: null,
       progressPct: 100,
       currentStep: null,
-      logUrl: 'https://github.com/gh-builder-android/GHbuilder',
+      logUrl: 'https://github.com/siftifybd/GHbuilder',
       downloadApk: null,
       downloadAab: null,
     },
   ];
   $('#whoami').textContent = '@demo-studio';
-  $('#repoName').textContent = 'demo/ghbuilder-studio';
+  $('#repoName').textContent = `demo/${DEFAULT_BUILD_REPO}`;
   showScreen('app');
   showPanel('projects');
   refreshApps().catch(() => undefined);
@@ -1524,7 +1558,7 @@ function suggestPackageName(appName) {
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '');
   const seg = clean && /^[a-z]/.test(clean) ? clean : `app_${clean || 'web'}`;
-  return `com.ghbuilder.${seg.slice(0, 40)}`;
+  return `com.bdtool.${seg.slice(0, 40)}`;
 }
 
 function bumpVersionName(vname) {
@@ -2473,7 +2507,7 @@ function closeQrModal() {
 }
 
 function parseReleaseBlobMap(bodyText) {
-  const m = String(bodyText || '').match(/<!--\s*ghbuilder-blobs:(\{[^\n]+\})\s*-->/);
+  const m = String(bodyText || '').match(/<!--\s*(?:bdtool|ghbuilder)-blobs:(\{[^\n]+\})\s*-->/);
   if (!m) return {};
   try {
     const parsed = JSON.parse(m[1]);
@@ -2547,7 +2581,7 @@ async function refreshStoreKitTools() {
     const iconRes = await renderAdaptiveIconPngBytes(256).catch(() => null);
     drawFeatureGraphicCanvas(fc, {
       appName: proj.appName || 'My App',
-      tagline: $('#featureTaglineInput')?.value?.trim() || 'Fast Android App built on GHbuilder',
+      tagline: $('#featureTaglineInput')?.value?.trim() || 'Fast Android App built on BD Tool',
       themeColor: proj.themeColor,
       iconCanvas: iconRes?.canvas || null,
     });
@@ -3242,12 +3276,7 @@ async function switchAccount(login, btn = null) {
   try {
     const gh = createGitHub(entry.token);
     const user = await gh.getUser();
-    const targetRepo = entry.repo || `${user.login}/${DEFAULT_BUILD_REPO}`;
-    let info = await gh.getRepo(targetRepo);
-    if (!info) {
-      info = await gh.createRepo(DEFAULT_BUILD_REPO, { isPrivate: entry.repoIsPrivate !== false });
-    }
-    if (!info.permissions || !info.permissions.push) throw new Error(t('errPermission'));
+    const info = await resolveOrCreateWorkspaceRepo(gh, user, entry.repoIsPrivate !== false, false);
 
     resetAccountWorkspaceState();
     app.demoMode = false;
@@ -4030,7 +4059,7 @@ $('#exportProjectJsonBtn')?.addEventListener('click', () => {
   const slug = makeProjectSlug(draft.appName || draft.packageName || 'project');
   downloadBlob(
     new Blob([JSON.stringify(clean, null, 2)], { type: 'application/json;charset=utf-8' }),
-    `${slug}-ghbuilder.json`,
+    `${slug}-bdtool.json`,
   );
 });
 
@@ -4075,7 +4104,7 @@ $('#createPublicRepoBtn')?.addEventListener('click', async (e) => {
     }
     const created = await app.gh.createRepo(repoSlug, {
       isPrivate,
-      description: description || 'Android app built with GHbuilder Action',
+      description: description || 'Android app built with BDTOOL Action',
     });
     const draft = snapshotFormAsDraft(app.activeProject);
     const pkg = isValidPackageName(draft.packageName) ? draft.packageName : suggestPackageName(draft.appName || repoSlug);
@@ -4137,7 +4166,7 @@ $('#createPublicRepoBtn')?.addEventListener('click', async (e) => {
     }
     await app.gh.commitFiles(created.full_name, created.default_branch || 'main', {
       add,
-      message: 'Add GHbuilder Android project, README badge & GitHub Actions workflow',
+      message: 'Add BDTOOL Android project, README badge & GitHub Actions workflow',
     });
 
     if ($('#badgeRepoInput')) $('#badgeRepoInput').value = created.full_name;
@@ -4306,8 +4335,12 @@ async function boot() {
     const remembered = Boolean((() => { try { return localStorage.getItem(SESSION_KEY); } catch { return null; } })());
     const gh = createGitHub(session.token);
     const user = await gh.getUser();
-    const info = await gh.getRepo(session.repo);
+    const isLegacySessionRepo = session.repo.toLowerCase().endsWith('/ghbuilder-studio');
+    const info = isLegacySessionRepo
+      ? await resolveOrCreateWorkspaceRepo(gh, user, true, false)
+      : await gh.getRepo(session.repo);
     if (!info) throw new Error(t('errNotFound'));
+    if (!info.permissions?.push) throw new Error(t('errPermission'));
     app.demoMode = false;
     app.token = session.token;
     app.gh = gh;

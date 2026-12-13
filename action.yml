@@ -1,5 +1,5 @@
-name: 'GHbuilder Android Build Action'
-description: 'Build a signed Android APK or Google Play AAB from any website URL, static web folder, or repository using GHbuilder.'
+name: 'BDTOOL Android Build Action'
+description: 'Build a signed Android APK or Google Play AAB from any website URL, static web folder, or repository using BD Tool (BDTOOL).'
 branding:
   icon: 'smartphone'
   color: 'blue'
@@ -72,7 +72,7 @@ runs:
       with:
         node-version: '22'
 
-    - name: Generate Android Gradle Project via GHbuilder
+    - name: Generate Android Gradle Project via BD Tool
       id: gen
       shell: bash
       env:
@@ -169,7 +169,7 @@ runs:
         if [ "$VARIANT" != "debug" ] && [ -z "${KS_PATH:-}" ]; then
           AUTO_KS="$RUNNER_TEMP/ghbuilder-upload.jks"
           rm -f "$AUTO_KS"
-          keytool -genkeypair -v -keystore "$AUTO_KS" -storepass ghbuilder_release -alias upload -keypass ghbuilder_release -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=${PKG_NAME:-GHbuilder}, OU=Mobile, O=GHbuilder, L=Cloud, ST=NA, C=US"
+          keytool -genkeypair -v -keystore "$AUTO_KS" -storepass ghbuilder_release -alias upload -keypass ghbuilder_release -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=${PKG_NAME:-BDTOOL}, OU=Mobile, O=BDTOOL, L=Cloud, ST=NA, C=US"
           export KS_PATH="$AUTO_KS"
           export KS_PASS="ghbuilder_release"
           export KS_ALIAS="upload"

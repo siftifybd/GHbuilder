@@ -1,12 +1,12 @@
 /**
- * GHbuilder Client Studio Kit (Zero External Dependencies, CSP-safe):
+ * BDTOOL (BD Tool) Client Studio Kit (Zero External Dependencies, CSP-safe):
  * 1. ISO 18004 QR Code Matrix + Crisp SVG renderer (Byte mode, EC Level L, Versions 1–10)
  * 2. Adaptive Icon 512x512 Canvas Compositor & Exporter
  * 3. Play Console 1024x500 Feature Graphic Canvas Exporter
  * 4. Tailored Privacy Policy HTML / Markdown Generator
  * 5. Mobile-ready HTML Starter Templates
  */
-import { generateProject } from './android.js?v=14';
+import { generateProject } from './android.js?v=15';
 
 /* ===================== 1. PURE JS QR GENERATOR ===================== */
 const GF_EXP = new Uint8Array(512);
@@ -776,8 +776,8 @@ export const HTML_STARTER_TEMPLATES = Object.freeze({
   <script>
     var qs=[
       {q:'Which file format does Google Play require for new app releases?',a:['AAB (Android App Bundle)','TXT','PDF','EXE'],c:0},
-      {q:'Which global object exposes native Android vibration in GHbuilder apps?',a:['window.GHBridge','window.FlashAPI','window.OldCordova','window.Registry'],c:0},
-      {q:'Where do release keys stay saved in GHbuilder?',a:['Private .ghbuilder/keys/ folder','Public CDN','Browser ad cookies','Third-party database'],c:0}
+      {q:'Which global object exposes native Android vibration in BD Tool apps?',a:['window.GHBridge','window.FlashAPI','window.OldCordova','window.Registry'],c:0},
+      {q:'Where do release keys stay saved in BDTOOL?',a:['Private .ghbuilder/keys/ folder','Public CDN','Browser ad cookies','Third-party database'],c:0}
     ],i=0,score=0;
     function show(){
       var cur=qs[i%qs.length];
@@ -1077,7 +1077,7 @@ export const GHBRIDGE_SNIPPETS = Object.freeze([
   {
     id: 'detect',
     title: 'Detect Android App Environment',
-    desc: 'Check whether your site is running inside a built GHbuilder Android app.',
+    desc: 'Check whether your site is running inside a built BD Tool Android app.',
     code: `if (window.GHBridge && GHBridge.isNativeApp()) {\n  console.log('Running inside native APK');\n}`,
   },
   {
@@ -1120,13 +1120,13 @@ export const GHBRIDGE_SNIPPETS = Object.freeze([
 
 export function generateGhbuilderBadgeMarkdown({
   repo = 'owner/repo',
-  panelUrl = 'https://gh-builder-android.github.io/GHbuilder/',
-  label = 'Build Android APK on GHbuilder',
+  panelUrl = 'https://github.com/siftifybd/GHbuilder',
+  label = 'Build Android APK on BD Tool',
 } = {}) {
   const cleanRepo = String(repo || 'owner/repo').trim();
-  const basePanel = String(panelUrl || 'https://gh-builder-android.github.io/GHbuilder/').split('?')[0];
+  const basePanel = String(panelUrl || 'https://github.com/siftifybd/GHbuilder').split('?')[0];
   const launchUrl = `${basePanel}?repo=${encodeURIComponent(cleanRepo)}`;
-  const badgeSvg = `https://img.shields.io/badge/Build%20APK-GHbuilder-2563eb?style=for-the-badge&logo=android`;
+  const badgeSvg = `https://img.shields.io/badge/Build%20APK-BDTOOL-2563eb?style=for-the-badge&logo=android`;
   const markdown = `[![${label}](${badgeSvg})](${launchUrl})`;
   const html = `<a href="${launchUrl}"><img src="${badgeSvg}" alt="${label}"></a>`;
   return { markdown, html, launchUrl };
@@ -1159,7 +1159,7 @@ export function translateBuildAnnotation(message = '', stepName = '') {
     return 'Fix: AdMob/Firebase SDKs require Minimum Android 6.0 (API 23) or higher.';
   }
   if (low.includes('sequence contains more than one matching element') || low.includes('buildreleaseprebundle')) {
-    return 'Fix: Disable ABI splits when building an AAB bundle (the latest GHbuilder workflow handles this automatically).';
+    return 'Fix: Disable ABI splits when building an AAB bundle (the latest BDTOOL workflow handles this automatically).';
   }
   if (low.includes('could not resolve')) {
     return 'Fix: A Gradle dependency could not be downloaded from Maven/Google repositories.';
@@ -1216,7 +1216,7 @@ export function generatePublicRepoBundle({
   outputFormat = 'apk',
   buildVariant = 'release',
   description = '',
-  panelUrl = 'https://gh-builder-android.github.io/GHbuilder/',
+  panelUrl = 'https://github.com/siftifybd/GHbuilder',
   androidFiles = null,
 } = {}) {
   const cleanRepo = String(repoFullName || 'owner/my-android-app').trim();
@@ -1233,22 +1233,22 @@ export function generatePublicRepoBundle({
   const badge = generateGhbuilderBadgeMarkdown({
     repo: cleanRepo,
     panelUrl,
-    label: `Build ${cleanAppName} APK on GHbuilder`,
+    label: `Build ${cleanAppName} APK on BD Tool`,
   });
 
   const readme = `# ${cleanAppName}
 
 ${badge.markdown}
 
-${description ? `${description}\n\n` : ''}> Built with **[GHbuilder](${panelUrl})** — Free Open-Source Android APK & Play Store AAB Studio.
+${description ? `${description}\n\n` : ''}> Built with **[BD Tool (BDTOOL)](${panelUrl})** — Android APK & Play Store AAB Studio developed by MD APON.
 
 ## Build Automatically with GitHub Actions
 
 Every push or manual run in this repository compiles a signed Android **${fmt.toUpperCase()}** automatically using GitHub Actions (self-contained Android Gradle workflow — zero external dependencies):
 
-1. Open the **Actions** tab in this repository and run **Build Android App (GHbuilder)** (or push a change${!cleanUrl ? ' to `web/index.html`' : ''}).
+1. Open the **Actions** tab in this repository and run **Build Android App (BDTOOL)** (or push a change${!cleanUrl ? ' to `web/index.html`' : ''}).
 2. Download your compiled APK / Play Store bundle directly from **Releases** or the workflow **Artifacts**.
-3. Or click the badge above anytime to open and customize this repository inside **GHbuilder Studio**.
+3. Or click the badge above anytime to open and customize this repository inside **BD Tool**.
 
 ## App Configuration
 
@@ -1257,7 +1257,7 @@ Every push or manual run in this repository compiles a signed Android **${fmt.to
 - **Output Format:** \`${fmt}\` (${variant})
 `;
 
-  const workflow = `name: Build Android App (GHbuilder)
+  const workflow = `name: Build Android App (BDTOOL)
 
 on:
   push:
@@ -1347,7 +1347,7 @@ jobs:
                 -alias "upload" \\
                 -keypass "\$GEN_PASS" \\
                 -keyalg RSA -keysize 2048 -validity 10000 \\
-                -dname "CN=\${PKG_NAME:-GHbuilder}, OU=Mobile, O=GHbuilder, L=Cloud, ST=NA, C=US"
+                -dname "CN=\${PKG_NAME:-BDTOOL}, OU=Mobile, O=BDTOOL, L=Cloud, ST=NA, C=US"
               {
                 echo "KS_PATH=\$KEY_FILE"
                 echo "KS_PASS=\$GEN_PASS"
@@ -1383,7 +1383,7 @@ jobs:
           mkdir -p ghbuilder-dist
           APP_VER="\$(grep -E 'versionName' app/build.gradle* 2>/dev/null | head -n1 | sed -E 's/.*["'"'"']([^"'"'"']+)["'"'"'].*/\\1/' || true)"
           APP_VER="\${APP_VER:-1.0.0}"
-          OUT_BASE="${safeAppSlug}-GHbuilder-\$APP_VER"
+          OUT_BASE="${safeAppSlug}-BDTOOL-\$APP_VER"
           APK_SRC="\$(find app/build/outputs/apk -type f -name '*.apk' ! -name '*-androidTest.apk' | head -n1 || true)"
           AAB_SRC="\$(find app/build/outputs/bundle -type f -name '*.aab' | head -n1 || true)"
           [ -n "\$APK_SRC" ] && cp "\$APK_SRC" "ghbuilder-dist/\${OUT_BASE}.apk" || true
@@ -1406,7 +1406,7 @@ jobs:
             TAG="build-\${{ github.run_number }}"
             gh release create "\$TAG" ghbuilder-dist/* \\
               --title "\$APP_TITLE (\$TAG)" \\
-              --notes "Built automatically with GHbuilder." || echo "Release skipped; download from workflow Artifacts."
+              --notes "Built automatically with BD Tool (BDTOOL) — Developed by MD APON." || echo "Release skipped; download from workflow Artifacts."
           fi
 `;
 
@@ -1420,7 +1420,7 @@ jobs:
     outputFormat: fmt,
     buildVariant: variant,
     encryptAssets: Boolean(encryptAssets),
-    generator: 'ghbuilder',
+    generator: 'bdtool',
   }, null, 2)}\n`;
 
   const files = new Map();

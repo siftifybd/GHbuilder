@@ -1,8 +1,8 @@
 {
   "id": "./",
-  "name": "GHbuilder Studio",
-  "short_name": "GHbuilder",
-  "description": "Turn websites, HTML, ZIP archives, and GitHub repos into release-signed Android APKs & Play Store AABs on GitHub Actions.",
+  "name": "BD Tool",
+  "short_name": "BDTOOL",
+  "description": "BD Tool Android App Builder — turn websites, HTML, ZIP archives, and GitHub repos into release-signed Android APKs & Play Store AABs on GitHub Actions.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

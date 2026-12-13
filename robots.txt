@@ -19,4 +19,6 @@ Allow: /
 User-agent: ClaudeBot
 Allow: /
 
-Sitemap: https://gh-builder-android.github.io/GHbuilder/sitemap.xml
+# After deploying to Cloudflare Pages, set your production sitemap URL:
+# Sitemap: https://<cloudflare-project-name>.pages.dev/sitemap.xml
+Sitemap: /sitemap.xml
