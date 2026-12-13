@@ -19,6 +19,4 @@ Allow: /
 User-agent: ClaudeBot
 Allow: /
 
-# After deploying to Cloudflare Pages, set your production sitemap URL:
-# Sitemap: https://<cloudflare-project-name>.pages.dev/sitemap.xml
-Sitemap: /sitemap.xml
+Sitemap: https://bdtoolbox.pages.dev/sitemap.xml
