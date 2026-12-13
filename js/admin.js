@@ -1,15 +1,52 @@
 import {
   DEFAULT_SYSTEM_SETTINGS,
+  FIREBASE_CONFIG,
   getFirebaseClients,
+  getFirebaseInitError,
   normalizeSystemSettings,
   redactSecrets,
   safeRtdbKey,
 } from './firebase-config.js?v=17';
 
-const $ = (sel) => document.querySelector(sel);
-const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+export const ADMIN_AUTH_STATES = Object.freeze({
+  INITIALIZING: 'INITIALIZING',
+  UNAUTHENTICATED: 'UNAUTHENTICATED',
+  AUTHENTICATED: 'AUTHENTICATED',
+  VERIFYING_ADMIN: 'VERIFYING_ADMIN',
+  AUTHORIZED: 'AUTHORIZED',
+  DASHBOARD: 'DASHBOARD',
+  ERROR: 'ERROR',
+});
 
-const adminState = {
+export class AdminAuthError extends Error {
+  constructor(code, message, { showVerifyBtn = false, cause = null } = {}) {
+    super(message);
+    this.name = 'AdminAuthError';
+    this.code = code;
+    this.showVerifyBtn = Boolean(showVerifyBtn);
+    if (cause) this.cause = cause;
+  }
+}
+
+const DEFAULT_VERIFY_TIMEOUT_MS = 8000;
+
+function getDoc() {
+  return adminState.doc || (typeof document !== 'undefined' ? document : null);
+}
+
+const $ = (sel) => getDoc()?.querySelector?.(sel) || null;
+const $$ = (sel) => Array.from(getDoc()?.querySelectorAll?.(sel) || []);
+const createEl = (tag) => getDoc()?.createElement?.(tag);
+
+export const adminState = {
+  authState: ADMIN_AUTH_STATES.INITIALIZING,
+  verificationSeq: 0,
+  authActionInProgress: false,
+  initialized: false,
+  authUnsub: null,
+  doc: null,
+  timeoutMs: DEFAULT_VERIFY_TIMEOUT_MS,
+  fetchImpl: undefined,
   currentAdmin: null,
   settings: { ...DEFAULT_SYSTEM_SETTINGS },
   overview: null,
@@ -23,17 +60,174 @@ const adminState = {
   clients: null,
 };
 
+function isDevDiagnosticsEnabled() {
+  try {
+    if (typeof globalThis !== 'undefined' && globalThis.__BDTOOL_DEBUG_ADMIN__ === true) return true;
+    const host = typeof location !== 'undefined' ? String(location.hostname || '') : '';
+    return host === 'localhost' || host === '127.0.0.1' || host.endsWith('.run.app');
+  } catch {
+    return false;
+  }
+}
+
+function diagLog(level, event, meta = {}) {
+  if (!isDevDiagnosticsEnabled() && level === 'info') return;
+  const safeMeta = {};
+  for (const [k, v] of Object.entries(meta || {})) {
+    if (/token|password|secret|credential|authheader/i.test(k)) continue;
+    safeMeta[k] = typeof v === 'string' ? redactSecrets(v) : v;
+  }
+  const fn = typeof console?.[level] === 'function' ? console[level].bind(console) : console.log.bind(console);
+  fn(`[BDTOOL Admin] ${event}`, safeMeta);
+}
+
+function setAuthState(nextState, bootDetail = '') {
+  adminState.authState = nextState;
+  const titleEl = $('#adminBootTitle');
+  const msgEl = $('#adminBootMessage');
+  if (nextState === ADMIN_AUTH_STATES.INITIALIZING) {
+    if (titleEl) titleEl.textContent = 'Initializing Admin Session';
+    if (msgEl && bootDetail) msgEl.textContent = bootDetail;
+  } else if (nextState === ADMIN_AUTH_STATES.AUTHENTICATED || nextState === ADMIN_AUTH_STATES.VERIFYING_ADMIN) {
+    if (titleEl) titleEl.textContent = 'Verifying Admin Authorization';
+    if (msgEl && bootDetail) msgEl.textContent = bootDetail;
+  } else if (nextState === ADMIN_AUTH_STATES.AUTHORIZED) {
+    if (titleEl) titleEl.textContent = 'Opening Admin Dashboard';
+    if (msgEl && bootDetail) msgEl.textContent = bootDetail;
+  }
+  diagLog('info', `state -> ${nextState}`, bootDetail ? { detail: bootDetail } : {});
+}
+
+export function withTimeout(promise, ms, code = 'NETWORK_TIMEOUT', message = 'Operation timed out.') {
+  const timeoutMs = Number.isFinite(ms) && ms > 0 ? ms : DEFAULT_VERIFY_TIMEOUT_MS;
+  let timerId = null;
+  return Promise.race([
+    Promise.resolve(promise).finally(() => {
+      if (timerId !== null) clearTimeout(timerId);
+    }),
+    new Promise((_, reject) => {
+      timerId = setTimeout(() => {
+        reject(new AdminAuthError(code, message));
+      }, timeoutMs);
+    }),
+  ]);
+}
+
+export function classifyAdminError(err) {
+  if (err instanceof AdminAuthError) {
+    return {
+      code: err.code,
+      message: redactSecrets(err.message),
+      showVerifyBtn: Boolean(err.showVerifyBtn),
+    };
+  }
+  const rawCode = String(err?.code || '').toLowerCase();
+  const rawMsg = redactSecrets(String(err?.message || ''));
+  const lowerMsg = rawMsg.toLowerCase();
+
+  if (
+    rawCode === 'firebase_config_error' ||
+    rawCode.includes('invalid-api-key') ||
+    rawCode.includes('app/no-app') ||
+    rawCode.includes('configuration') ||
+    lowerMsg.includes('firebase configuration')
+  ) {
+    return {
+      code: 'FIREBASE_CONFIG_ERROR',
+      message: 'Configuration Error (FIREBASE_CONFIG_ERROR): Firebase project configuration or SDK failed to initialize.',
+      showVerifyBtn: false,
+    };
+  }
+
+  if (rawCode === 'network_timeout' || lowerMsg.includes('timed out') || err?.name === 'AbortError') {
+    return {
+      code: 'NETWORK_TIMEOUT',
+      message: 'Verification Timed Out (NETWORK_TIMEOUT): Could not reach Firebase Realtime Database in time. Check your connection and try again.',
+      showVerifyBtn: false,
+    };
+  }
+
+  if (
+    rawCode === 'permission_denied' ||
+    rawCode === 'permission-denied' ||
+    rawCode.includes('permission') ||
+    lowerMsg.includes('permission_denied') ||
+    lowerMsg.includes('permission denied')
+  ) {
+    return {
+      code: 'PERMISSION_DENIED',
+      message: 'Access Denied (PERMISSION_DENIED): Realtime Database security rules denied access to /admins/{uid}. Ensure your /admins/{uid} record exists with your verified email.',
+      showVerifyBtn: false,
+    };
+  }
+
+  if (
+    rawCode.includes('network-request-failed') ||
+    rawCode === 'network_error' ||
+    lowerMsg.includes('network') ||
+    lowerMsg.includes('failed to fetch') ||
+    lowerMsg.includes('offline') ||
+    lowerMsg.includes('disconnected')
+  ) {
+    return {
+      code: 'NETWORK_ERROR',
+      message: 'Network Error (NETWORK_ERROR): Unable to reach Firebase services. Check your internet connection and try again.',
+      showVerifyBtn: false,
+    };
+  }
+
+  if (rawCode === 'auth/popup-closed-by-user' || rawCode === 'auth/cancelled-popup-request') {
+    return {
+      code: 'AUTH_CANCELLED',
+      message: 'Sign-in was cancelled before completing.',
+      showVerifyBtn: false,
+    };
+  }
+
+  if (rawCode === 'auth/unauthorized-domain') {
+    return {
+      code: 'FIREBASE_CONFIG_ERROR',
+      message: 'Configuration Error (UNAUTHORIZED_DOMAIN): Add this domain under Firebase Console → Authentication → Settings → Authorized domains.',
+      showVerifyBtn: false,
+    };
+  }
+
+  if (rawCode.includes('invalid-credential') || rawCode.includes('wrong-password') || rawCode.includes('user-not-found')) {
+    return {
+      code: 'AUTH_INVALID_CREDENTIALS',
+      message: 'Invalid email or password.',
+      showVerifyBtn: false,
+    };
+  }
+
+  if (rawCode.includes('too-many-requests')) {
+    return {
+      code: 'AUTH_RATE_LIMITED',
+      message: 'Too many sign-in attempts. Please wait a moment and try again.',
+      showVerifyBtn: false,
+    };
+  }
+
+  return {
+    code: rawCode ? rawCode.toUpperCase() : 'AUTH_ERROR',
+    message: rawMsg || 'Access Denied: Unable to verify Admin authorization.',
+    showVerifyBtn: Boolean(err?.showVerifyBtn),
+  };
+}
+
 function initTheme() {
   let saved = 'light';
   try {
     saved = localStorage.getItem('ghb.theme') === 'dark' ? 'dark' : 'light';
   } catch { /* ignore */ }
-  document.documentElement.setAttribute('data-theme', saved);
+  getDoc()?.documentElement?.setAttribute('data-theme', saved);
 }
 
 function toggleTheme() {
-  const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-  document.documentElement.setAttribute('data-theme', next);
+  const root = getDoc()?.documentElement;
+  if (!root) return;
+  const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+  root.setAttribute('data-theme', next);
   try { localStorage.setItem('ghb.theme', next); } catch { /* ignore */ }
 }
 
@@ -60,10 +254,14 @@ function setBusy(btn, busy, label = 'Please wait…') {
 }
 
 function showView(view) {
-  $('#adminBootSection').hidden = view !== 'boot';
-  $('#adminLoginSection').hidden = view !== 'login';
-  $('#adminDashboardSection').hidden = view !== 'dashboard';
-  $('#adminSessionBox').hidden = view !== 'dashboard';
+  const bootEl = $('#adminBootSection');
+  const loginEl = $('#adminLoginSection');
+  const dashEl = $('#adminDashboardSection');
+  const sessEl = $('#adminSessionBox');
+  if (bootEl) bootEl.hidden = view !== 'boot';
+  if (loginEl) loginEl.hidden = view !== 'login';
+  if (dashEl) dashEl.hidden = view !== 'dashboard';
+  if (sessEl) sessEl.hidden = view !== 'dashboard';
 }
 
 function showLoginError(message, showVerifyBtn = false) {
@@ -76,7 +274,7 @@ function showLoginError(message, showVerifyBtn = false) {
     el.hidden = true;
     return;
   }
-  el.textContent = message;
+  el.textContent = redactSecrets(message);
   el.hidden = false;
 }
 
@@ -88,7 +286,7 @@ function formatDate(val) {
 }
 
 function statusPill(text, tone = '') {
-  const span = document.createElement('span');
+  const span = createEl('span');
   span.className = `status-tag ${tone}`.trim();
   span.textContent = text;
   return span;
@@ -124,7 +322,12 @@ async function appendAdminLog(action, target = '', details = '') {
     details: redactSecrets(String(details || '')).slice(0, 320),
     createdAt: ts,
   };
-  await clients.dbMod.set(clients.dbMod.ref(clients.db, `adminLogs/${id}`), entry).catch(() => {});
+  await withTimeout(
+    clients.dbMod.set(clients.dbMod.ref(clients.db, `adminLogs/${id}`), entry),
+    3000,
+    'NETWORK_TIMEOUT',
+    'Log write timed out.',
+  ).catch(() => {});
 }
 
 function renderOverview() {
@@ -151,9 +354,9 @@ function renderOverview() {
     ['Maintenance Mode', s.maintenanceMode, true],
   ];
   for (const [label, enabled, isWarn] of items) {
-    const row = document.createElement('div');
+    const row = createEl('div');
     row.className = 'switch-summary-row';
-    const strong = document.createElement('strong');
+    const strong = createEl('strong');
     strong.textContent = label;
     const tone = enabled ? (isWarn ? 'bad' : 'ok') : (isWarn ? 'ok' : 'warn');
     row.append(strong, statusPill(enabled ? 'ON' : 'OFF', tone));
@@ -164,15 +367,15 @@ function renderOverview() {
   logsMount.replaceChildren();
   const recent = ov.recentLogs || [];
   if (recent.length === 0) {
-    const li = document.createElement('li');
+    const li = createEl('li');
     li.textContent = 'No admin activity logged yet.';
     logsMount.appendChild(li);
   } else {
     for (const log of recent.slice(0, 8)) {
-      const li = document.createElement('li');
-      const strong = document.createElement('strong');
+      const li = createEl('li');
+      const strong = createEl('strong');
       strong.textContent = `${log.action} · ${log.actorEmail || 'system'}`;
-      const meta = document.createElement('div');
+      const meta = createEl('div');
       meta.className = 'hint';
       meta.textContent = `${redactSecrets(log.details || '')} (${formatDate(log.createdAt)})`;
       li.append(strong, meta);
@@ -217,55 +420,55 @@ function renderUsersTable() {
 
   empty.hidden = rows.length > 0;
   for (const u of rows) {
-    const tr = document.createElement('tr');
+    const tr = createEl('tr');
 
-    const tdUser = document.createElement('td');
-    const userStack = document.createElement('div');
+    const tdUser = createEl('td');
+    const userStack = createEl('div');
     userStack.className = 'admin-cell-stack';
-    const nameEl = document.createElement('strong');
+    const nameEl = createEl('strong');
     nameEl.textContent = u.displayName || u.githubUsername || u.uid;
-    const handleEl = document.createElement('span');
+    const handleEl = createEl('span');
     handleEl.className = 'hint mono-text';
     handleEl.textContent = u.githubUsername ? `@${u.githubUsername} · ${u.uid}` : u.uid;
     userStack.append(nameEl, handleEl);
     tdUser.appendChild(userStack);
 
-    const tdAuth = document.createElement('td');
-    const authStack = document.createElement('div');
+    const tdAuth = createEl('td');
+    const authStack = createEl('div');
     authStack.className = 'admin-cell-stack';
-    const emailEl = document.createElement('span');
+    const emailEl = createEl('span');
     emailEl.textContent = u.email || '—';
-    const methodEl = document.createElement('span');
+    const methodEl = createEl('span');
     methodEl.className = 'hint';
     methodEl.textContent = u.authMethod;
     authStack.append(emailEl, methodEl);
     tdAuth.appendChild(authStack);
 
-    const tdStatus = document.createElement('td');
+    const tdStatus = createEl('td');
     const tone = u.accountStatus === 'active' ? 'ok' : u.accountStatus === 'pending' ? 'warn' : 'bad';
     tdStatus.appendChild(statusPill(`${u.accountStatus} / ${u.approvalStatus}`, tone));
 
-    const tdCounts = document.createElement('td');
+    const tdCounts = createEl('td');
     tdCounts.className = 'tabular-num';
     tdCounts.textContent = `${u.projectCount} proj · ${u.buildCount} builds`;
 
-    const tdLast = document.createElement('td');
+    const tdLast = createEl('td');
     tdLast.className = 'hint';
     tdLast.textContent = formatDate(u.lastActivity || u.createdAt);
 
-    const tdAct = document.createElement('td');
-    const actRow = document.createElement('div');
+    const tdAct = createEl('td');
+    const actRow = createEl('div');
     actRow.className = 'admin-actions-row';
 
     if (u.approvalStatus === 'pending' || u.accountStatus === 'pending') {
-      const appBtn = document.createElement('button');
+      const appBtn = createEl('button');
       appBtn.type = 'button';
       appBtn.className = 'btn btn-primary btn-sm';
       appBtn.textContent = 'Approve';
       appBtn.addEventListener('click', () => handleUserAction(u.uid, 'approve', appBtn));
       actRow.appendChild(appBtn);
 
-      const rejBtn = document.createElement('button');
+      const rejBtn = createEl('button');
       rejBtn.type = 'button';
       rejBtn.className = 'btn btn-sm btn-danger-ghost';
       rejBtn.textContent = 'Reject';
@@ -274,14 +477,14 @@ function renderUsersTable() {
     }
 
     if (u.accountStatus !== 'suspended') {
-      const susBtn = document.createElement('button');
+      const susBtn = createEl('button');
       susBtn.type = 'button';
       susBtn.className = 'btn btn-sm btn-danger-ghost';
       susBtn.textContent = 'Suspend';
       susBtn.addEventListener('click', () => handleUserAction(u.uid, 'suspend', susBtn));
       actRow.appendChild(susBtn);
     } else {
-      const reactBtn = document.createElement('button');
+      const reactBtn = createEl('button');
       reactBtn.type = 'button';
       reactBtn.className = 'btn btn-primary btn-sm';
       reactBtn.textContent = 'Reactivate';
@@ -289,7 +492,7 @@ function renderUsersTable() {
       actRow.appendChild(reactBtn);
     }
 
-    const viewBtn = document.createElement('button');
+    const viewBtn = createEl('button');
     viewBtn.type = 'button';
     viewBtn.className = 'btn btn-sm';
     viewBtn.textContent = 'Inspect';
@@ -308,39 +511,39 @@ function renderAdminsTable() {
   body.replaceChildren();
   const selfUid = adminState.currentAdmin?.uid;
   for (const adm of adminState.admins) {
-    const tr = document.createElement('tr');
+    const tr = createEl('tr');
 
-    const tdEmail = document.createElement('td');
-    const st = document.createElement('div');
+    const tdEmail = createEl('td');
+    const st = createEl('div');
     st.className = 'admin-cell-stack';
-    const e = document.createElement('strong');
+    const e = createEl('strong');
     e.textContent = adm.email;
-    const n = document.createElement('span');
+    const n = createEl('span');
     n.className = 'hint';
     n.textContent = adm.displayName || '';
     st.append(e, n);
     tdEmail.appendChild(st);
 
-    const tdUid = document.createElement('td');
+    const tdUid = createEl('td');
     tdUid.className = 'mono-text';
     tdUid.textContent = adm.uid;
 
-    const tdRole = document.createElement('td');
+    const tdRole = createEl('td');
     tdRole.appendChild(statusPill(adm.role, adm.role === 'super_admin' ? 'ok' : ''));
 
-    const tdStatus = document.createElement('td');
+    const tdStatus = createEl('td');
     tdStatus.appendChild(statusPill(adm.status, adm.status === 'active' ? 'ok' : 'bad'));
 
-    const tdCreated = document.createElement('td');
+    const tdCreated = createEl('td');
     tdCreated.className = 'hint';
     tdCreated.textContent = formatDate(adm.createdAt);
 
-    const tdAct = document.createElement('td');
-    const row = document.createElement('div');
+    const tdAct = createEl('td');
+    const row = createEl('div');
     row.className = 'admin-actions-row';
     const isSelf = adm.uid === selfUid;
 
-    const roleBtn = document.createElement('button');
+    const roleBtn = createEl('button');
     roleBtn.type = 'button';
     roleBtn.className = 'btn btn-sm';
     roleBtn.textContent = adm.role === 'super_admin' ? 'Set Admin' : 'Make Super Admin';
@@ -351,7 +554,7 @@ function renderAdminsTable() {
       role: adm.role === 'super_admin' ? 'admin' : 'super_admin',
     }, roleBtn));
 
-    const statBtn = document.createElement('button');
+    const statBtn = createEl('button');
     statBtn.type = 'button';
     statBtn.className = 'btn btn-sm';
     statBtn.textContent = adm.status === 'active' ? 'Disable' : 'Reactivate';
@@ -362,7 +565,7 @@ function renderAdminsTable() {
       status: adm.status === 'active' ? 'disabled' : 'active',
     }, statBtn));
 
-    const remBtn = document.createElement('button');
+    const remBtn = createEl('button');
     remBtn.type = 'button';
     remBtn.className = 'btn btn-sm btn-danger-ghost';
     remBtn.textContent = 'Remove';
@@ -393,9 +596,9 @@ function renderGitHubConfig() {
     ['Admin Authorization Model', 'RTDB /admins/{uid} (No Custom Claims)', 'ok'],
   ];
   for (const [label, value, tone] of cards) {
-    const card = document.createElement('div');
+    const card = createEl('div');
     card.className = 'card stat-card';
-    const l = document.createElement('span');
+    const l = createEl('span');
     l.className = 'stat-label';
     l.textContent = label;
     const p = statusPill(value, tone);
@@ -421,40 +624,40 @@ function renderBuildsTable() {
   empty.hidden = builds.length > 0;
 
   for (const b of builds) {
-    const tr = document.createElement('tr');
+    const tr = createEl('tr');
 
-    const tdApp = document.createElement('td');
-    const st = document.createElement('div');
+    const tdApp = createEl('td');
+    const st = createEl('div');
     st.className = 'admin-cell-stack';
-    const n = document.createElement('strong');
+    const n = createEl('strong');
     n.textContent = b.appName || b.id;
-    const p = document.createElement('span');
+    const p = createEl('span');
     p.className = 'hint mono-text';
     p.textContent = `${b.packageName || '—'} · ${b.id}`;
     st.append(n, p);
     tdApp.appendChild(st);
 
-    const tdUser = document.createElement('td');
+    const tdUser = createEl('td');
     tdUser.className = 'mono-text';
     tdUser.textContent = b.githubUsername ? `@${b.githubUsername}` : b.uid;
 
-    const tdOut = document.createElement('td');
+    const tdOut = createEl('td');
     tdOut.textContent = `${String(b.outputFormat || 'apk').toUpperCase()} · ${b.buildVariant || 'release'}`;
 
-    const tdSt = document.createElement('td');
+    const tdSt = createEl('td');
     const isOk = b.status === 'completed' && b.conclusion === 'success';
     const isFail = b.status === 'completed' && b.conclusion && b.conclusion !== 'success';
     tdSt.appendChild(statusPill(isOk ? 'Success' : isFail ? 'Failed' : b.status || 'queued', isOk ? 'ok' : isFail ? 'bad' : 'warn'));
 
-    const tdDate = document.createElement('td');
+    const tdDate = createEl('td');
     tdDate.className = 'hint';
     tdDate.textContent = formatDate(b.createdAt);
 
-    const tdInfo = document.createElement('td');
-    const infoRow = document.createElement('div');
+    const tdInfo = createEl('td');
+    const infoRow = createEl('div');
     infoRow.className = 'admin-cell-stack';
     if (b.logUrl && /^https:\/\/github\.com\//.test(String(b.logUrl))) {
-      const a = document.createElement('a');
+      const a = createEl('a');
       a.href = b.logUrl;
       a.target = '_blank';
       a.rel = 'noopener noreferrer';
@@ -462,7 +665,7 @@ function renderBuildsTable() {
       infoRow.appendChild(a);
     }
     if (b.failureReason) {
-      const err = document.createElement('span');
+      const err = createEl('span');
       err.className = 'hint';
       err.textContent = redactSecrets(b.failureReason);
       infoRow.appendChild(err);
@@ -481,23 +684,23 @@ function renderLogsTable() {
   const logs = adminState.logs || [];
   empty.hidden = logs.length > 0;
   for (const log of logs) {
-    const tr = document.createElement('tr');
-    const tdTime = document.createElement('td');
+    const tr = createEl('tr');
+    const tdTime = createEl('td');
     tdTime.className = 'hint';
     tdTime.textContent = formatDate(log.createdAt);
 
-    const tdActor = document.createElement('td');
+    const tdActor = createEl('td');
     tdActor.textContent = log.actorEmail || log.actorUid;
 
-    const tdAction = document.createElement('td');
+    const tdAction = createEl('td');
     tdAction.className = 'mono-text';
     tdAction.textContent = log.action;
 
-    const tdTarget = document.createElement('td');
+    const tdTarget = createEl('td');
     tdTarget.className = 'mono-text';
     tdTarget.textContent = log.target || '—';
 
-    const tdDetails = document.createElement('td');
+    const tdDetails = createEl('td');
     tdDetails.textContent = redactSecrets(log.details || '');
 
     tr.append(tdTime, tdActor, tdAction, tdTarget, tdDetails);
@@ -510,31 +713,31 @@ function renderAnnouncementsList() {
   list.replaceChildren();
   const items = adminState.announcements || [];
   if (items.length === 0) {
-    const li = document.createElement('li');
+    const li = createEl('li');
     li.className = 'card hint';
     li.textContent = 'No announcements yet.';
     list.appendChild(li);
     return;
   }
   for (const ann of items) {
-    const li = document.createElement('li');
+    const li = createEl('li');
     li.className = 'build-item';
-    const top = document.createElement('div');
+    const top = createEl('div');
     top.className = 'build-top';
-    const title = document.createElement('strong');
+    const title = createEl('strong');
     title.textContent = ann.title;
     const tone = ann.active ? (ann.severity === 'danger' ? 'bad' : ann.severity === 'warning' ? 'warn' : 'ok') : '';
     const pill = statusPill(ann.active ? `Active (${ann.severity})` : 'Disabled', tone);
     top.append(title, pill);
 
-    const msg = document.createElement('p');
+    const msg = createEl('p');
     msg.className = 'muted';
     msg.textContent = ann.message;
 
-    const actions = document.createElement('div');
+    const actions = createEl('div');
     actions.className = 'build-actions';
 
-    const editBtn = document.createElement('button');
+    const editBtn = createEl('button');
     editBtn.type = 'button';
     editBtn.className = 'btn btn-sm';
     editBtn.textContent = 'Edit';
@@ -548,13 +751,13 @@ function renderAnnouncementsList() {
       $('#annCancelEditBtn').hidden = false;
     });
 
-    const togBtn = document.createElement('button');
+    const togBtn = createEl('button');
     togBtn.type = 'button';
     togBtn.className = 'btn btn-sm';
     togBtn.textContent = ann.active ? 'Disable' : 'Publish';
     togBtn.addEventListener('click', () => manageAnnouncement({ action: 'toggle', ann }, togBtn));
 
-    const delBtn = document.createElement('button');
+    const delBtn = createEl('button');
     delBtn.type = 'button';
     delBtn.className = 'btn btn-sm btn-danger-ghost';
     delBtn.textContent = 'Delete';
@@ -571,18 +774,29 @@ async function refreshAllData() {
   if (!clients?.db || !clients?.dbMod || !adminState.currentAdmin) return;
   const { db, dbMod } = clients;
   const isSuper = adminState.currentAdmin.role === 'super_admin';
+  const readTimeout = adminState.timeoutMs || DEFAULT_VERIFY_TIMEOUT_MS;
+  const safeRead = (path) =>
+    withTimeout(
+      dbMod.get(dbMod.ref(db, path)),
+      readTimeout,
+      'NETWORK_TIMEOUT',
+      `Timed out loading ${path}`,
+    ).catch((err) => {
+      diagLog('warn', `dashboard read failed for ${path}`, { code: err?.code || 'READ_FAILED' });
+      return null;
+    });
 
   const [settingsSnap, usersSnap, buildsSnap, logsSnap, statsSnap, annsSnap, adminsSnap] = await Promise.all([
-    dbMod.get(dbMod.ref(db, 'system/settings')),
-    dbMod.get(dbMod.ref(db, 'users')).catch(() => null),
-    dbMod.get(dbMod.ref(db, 'builds')).catch(() => null),
-    dbMod.get(dbMod.ref(db, 'adminLogs')).catch(() => null),
-    dbMod.get(dbMod.ref(db, 'system/publicStats/totalBuilds')).catch(() => null),
-    dbMod.get(dbMod.ref(db, 'system/announcements')).catch(() => null),
-    isSuper ? dbMod.get(dbMod.ref(db, 'admins')).catch(() => null) : Promise.resolve(null),
+    safeRead('system/settings'),
+    safeRead('users'),
+    safeRead('builds'),
+    safeRead('adminLogs'),
+    safeRead('system/publicStats/totalBuilds'),
+    safeRead('system/announcements'),
+    isSuper ? safeRead('admins') : Promise.resolve(null),
   ]);
 
-  const settings = normalizeSystemSettings(settingsSnap.exists() ? settingsSnap.val() : {});
+  const settings = normalizeSystemSettings(settingsSnap && settingsSnap.exists() ? settingsSnap.val() : {});
   adminState.settings = settings;
 
   const usersRaw = usersSnap && usersSnap.exists() ? usersSnap.val() : {};
@@ -648,8 +862,8 @@ async function refreshAllData() {
     .filter(Boolean)
     .sort((a, b) => Number(b.updatedAt || b.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0));
 
-  if (isSuper && adminsSnap && adminsSnap.exists()) {
-    const rawAdmins = adminsSnap.val() || {};
+  if (isSuper) {
+    const rawAdmins = adminsSnap && adminsSnap.exists() ? adminsSnap.val() || {} : {};
     adminState.admins = Object.entries(rawAdmins)
       .filter(([, v]) => Boolean(v))
       .map(([uid, v]) => ({ uid, ...v }))
@@ -731,47 +945,47 @@ function inspectUser(uid) {
   const mount = $('#userDetailBody');
   mount.replaceChildren();
 
-  const connSec = document.createElement('div');
+  const connSec = createEl('div');
   connSec.className = 'admin-detail-section';
-  const connTitle = document.createElement('h3');
+  const connTitle = createEl('h3');
   connTitle.textContent = 'GitHub & Auth Connection';
-  const connText = document.createElement('p');
+  const connText = createEl('p');
   connText.className = 'hint';
   connText.textContent = `Method: ${connections.authMethod || profile.loginMethod || '—'} · GitHub: @${profile.githubUsername || '—'} · Classic Token Verified: ${connections.classicTokenVerified ? 'Yes' : 'No'}`;
   connSec.append(connTitle, connText);
 
-  const projSec = document.createElement('div');
+  const projSec = createEl('div');
   projSec.className = 'admin-detail-section';
-  const projTitle = document.createElement('h3');
+  const projTitle = createEl('h3');
   projTitle.textContent = `Projects (${projects.length})`;
   projSec.appendChild(projTitle);
   if (!projects.length) {
-    const p = document.createElement('p');
+    const p = createEl('p');
     p.className = 'hint';
     p.textContent = 'No synced projects yet.';
     projSec.appendChild(p);
   } else {
     for (const pr of projects) {
-      const p = document.createElement('p');
+      const p = createEl('p');
       p.className = 'hint mono-text';
       p.textContent = `${pr.appName || pr.id} (${pr.packageName || '—'}) · v${pr.versionName || '1.0.0'} (${pr.source || 'web'})`;
       projSec.appendChild(p);
     }
   }
 
-  const buildSec = document.createElement('div');
+  const buildSec = createEl('div');
   buildSec.className = 'admin-detail-section';
-  const buildTitle = document.createElement('h3');
+  const buildTitle = createEl('h3');
   buildTitle.textContent = `Build History (${builds.length})`;
   buildSec.appendChild(buildTitle);
   if (!builds.length) {
-    const p = document.createElement('p');
+    const p = createEl('p');
     p.className = 'hint';
     p.textContent = 'No builds recorded yet.';
     buildSec.appendChild(p);
   } else {
     for (const b of builds) {
-      const p = document.createElement('p');
+      const p = createEl('p');
       p.className = 'hint mono-text';
       p.textContent = `${b.appName || b.id} · ${b.outputFormat || 'apk'} (${b.buildVariant || 'release'}) · ${b.status}${b.conclusion ? `/${b.conclusion}` : ''}`;
       buildSec.appendChild(p);
@@ -847,39 +1061,201 @@ async function manageAnnouncement({ action, ann }, btn) {
   }
 }
 
-async function verifyAndEnterAdmin(user) {
-  if (!user) {
-    showView('login');
-    return;
+export async function readAdminRecord(clients, user, { timeoutMs = DEFAULT_VERIFY_TIMEOUT_MS, fetchImpl = adminState.fetchImpl } = {}) {
+  if (!clients?.db || !clients?.dbMod || !user?.uid) {
+    throw new AdminAuthError('FIREBASE_CONFIG_ERROR', 'Firebase Realtime Database client is not initialized.');
   }
+
+  const ref = clients.dbMod.ref(clients.db, `admins/${user.uid}`);
+  try {
+    return await withTimeout(
+      clients.dbMod.get(ref),
+      timeoutMs,
+      'NETWORK_TIMEOUT',
+      'Verification Timed Out (NETWORK_TIMEOUT): Realtime Database did not respond in time.',
+    );
+  } catch (err) {
+    const classified = classifyAdminError(err);
+    if (classified.code !== 'NETWORK_TIMEOUT') {
+      throw err;
+    }
+
+    const effectiveFetch = fetchImpl === undefined ? (typeof fetch === 'function' ? fetch.bind(globalThis) : null) : fetchImpl;
+    const dbUrl = String(clients.databaseURL || FIREBASE_CONFIG.databaseURL || '').replace(/\/+$/, '');
+    if (!effectiveFetch || !dbUrl || typeof user.getIdToken !== 'function') {
+      throw err;
+    }
+
+    diagLog('warn', 'RTDB SDK read timed out; trying authenticated REST fallback', { uid: user.uid });
+    const idToken = await withTimeout(
+      user.getIdToken(false),
+      Math.min(timeoutMs, 4000),
+      'NETWORK_TIMEOUT',
+      'Verification Timed Out (NETWORK_TIMEOUT): Could not obtain auth token for REST verification.',
+    ).catch(() => null);
+
+    if (!idToken) {
+      throw err;
+    }
+
+    const restController = typeof AbortController === 'function' ? new AbortController() : null;
+    const restTimer = setTimeout(() => {
+      try { restController?.abort(); } catch { /* ignore */ }
+    }, Math.min(timeoutMs, 5000));
+
+    try {
+      const endpoint = `${dbUrl}/admins/${encodeURIComponent(user.uid)}.json?auth=${encodeURIComponent(idToken)}`;
+      const res = await effectiveFetch(endpoint, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
+        ...(restController ? { signal: restController.signal } : {}),
+      });
+      if (res.status === 401 || res.status === 403) {
+        throw new AdminAuthError(
+          'PERMISSION_DENIED',
+          'Access Denied (PERMISSION_DENIED): Realtime Database security rules denied access to /admins/{uid}. Ensure your /admins/{uid} record exists with your verified email.',
+        );
+      }
+      if (!res.ok) {
+        throw new AdminAuthError(
+          'NETWORK_ERROR',
+          `Network Error (NETWORK_ERROR): Realtime Database verification returned HTTP ${res.status}.`,
+        );
+      }
+      const data = await res.json();
+      return {
+        exists: () => data !== null && data !== undefined,
+        val: () => (data === undefined ? null : data),
+      };
+    } catch (restErr) {
+      if (restErr instanceof AdminAuthError) throw restErr;
+      if (restErr?.name === 'AbortError') {
+        throw new AdminAuthError(
+          'NETWORK_TIMEOUT',
+          'Verification Timed Out (NETWORK_TIMEOUT): Could not reach Firebase Realtime Database in time. Check your connection and try again.',
+        );
+      }
+      throw new AdminAuthError(
+        'NETWORK_ERROR',
+        'Network Error (NETWORK_ERROR): Unable to reach Firebase Realtime Database. Check your connection and try again.',
+        { cause: restErr },
+      );
+    } finally {
+      clearTimeout(restTimer);
+    }
+  }
+}
+
+export async function verifyAndEnterAdmin(user, { provider = 'session', timeoutMs = adminState.timeoutMs, fetchImpl = adminState.fetchImpl } = {}) {
+  const seq = ++adminState.verificationSeq;
+  const isStale = () => seq !== adminState.verificationSeq;
+
+  if (!user) {
+    adminState.currentAdmin = null;
+    setAuthState(ADMIN_AUTH_STATES.UNAUTHENTICATED);
+    showView('login');
+    return { ok: false, state: ADMIN_AUTH_STATES.UNAUTHENTICATED };
+  }
+
+  const clients = adminState.clients;
+  if (!clients?.auth || !clients?.authMod || !clients?.db || !clients?.dbMod) {
+    const cfgErr = getFirebaseInitError();
+    const classified = classifyAdminError(
+      cfgErr || new AdminAuthError('FIREBASE_CONFIG_ERROR', 'Configuration Error (FIREBASE_CONFIG_ERROR): Firebase configuration or SDK is not initialized.'),
+    );
+    adminState.currentAdmin = null;
+    setAuthState(ADMIN_AUTH_STATES.ERROR);
+    showView('login');
+    showLoginError(classified.message, false);
+    return { ok: false, error: classified };
+  }
+
+  setAuthState(ADMIN_AUTH_STATES.AUTHENTICATED, 'Session authenticated. Refreshing account verification…');
   showView('boot');
   showLoginError('');
-  const clients = adminState.clients;
+
   try {
-    await user.reload().catch(() => {});
+    setAuthState(ADMIN_AUTH_STATES.VERIFYING_ADMIN, 'Checking verified email and /admins/{uid} authorization…');
+
+    if (typeof user.reload === 'function') {
+      try {
+        await withTimeout(
+          user.reload(),
+          timeoutMs,
+          'NETWORK_TIMEOUT',
+          'Verification Timed Out (NETWORK_TIMEOUT): Could not refresh Firebase user profile.',
+        );
+      } catch (reloadErr) {
+        const reloadInfo = classifyAdminError(reloadErr);
+        if (reloadInfo.code === 'AUTH/USER-DISABLED' || reloadInfo.code === 'AUTH/USER-TOKEN-EXPIRED') {
+          throw reloadErr;
+        }
+        diagLog('warn', 'user.reload() did not complete cleanly; continuing with current user state', {
+          uid: user.uid,
+          code: reloadInfo.code,
+        });
+      }
+    }
+
+    if (isStale()) return { ok: false, stale: true };
+
     if (!user.email || !user.emailVerified) {
-      throw Object.assign(
-        new Error('Access Denied: Admin login requires a verified email address on your Firebase account.'),
+      throw new AdminAuthError(
+        'EMAIL_UNVERIFIED',
+        'Access Denied (EMAIL_UNVERIFIED): Admin login requires a verified email address on your Firebase account.',
         { showVerifyBtn: Boolean(user.email && !user.emailVerified) },
       );
     }
 
-    const snap = await clients.dbMod.get(clients.dbMod.ref(clients.db, `admins/${user.uid}`));
-    if (!snap.exists()) {
-      throw new Error('Access Denied: This account is not authorized to access the Admin Panel.');
+    if (typeof user.getIdToken === 'function') {
+      await withTimeout(
+        user.getIdToken(true),
+        timeoutMs,
+        'NETWORK_TIMEOUT',
+        'Verification Timed Out (NETWORK_TIMEOUT): Could not refresh Firebase ID token.',
+      ).catch((tokenErr) => {
+        const info = classifyAdminError(tokenErr);
+        if (info.code === 'NETWORK_TIMEOUT' || info.code === 'NETWORK_ERROR') {
+          throw tokenErr;
+        }
+      });
+    }
+
+    if (isStale()) return { ok: false, stale: true };
+
+    const snap = await readAdminRecord(clients, user, { timeoutMs, fetchImpl });
+
+    if (isStale()) return { ok: false, stale: true };
+
+    if (!snap || !snap.exists()) {
+      throw new AdminAuthError(
+        'ADMIN_RECORD_MISSING',
+        'Access Denied (ADMIN_RECORD_MISSING): No /admins/{uid} record found for this account in Realtime Database.',
+      );
     }
 
     const rec = snap.val() || {};
     const storedEmail = String(rec.email || '').trim().toLowerCase();
     const tokenEmail = String(user.email || '').trim().toLowerCase();
     if (!storedEmail || storedEmail !== tokenEmail) {
-      throw new Error('Access Denied: Verified account email does not match /admins record.');
+      throw new AdminAuthError(
+        'EMAIL_MISMATCH',
+        'Access Denied (EMAIL_MISMATCH): Verified account email does not match /admins record.',
+      );
     }
     if (rec.status !== 'active') {
-      throw new Error('Access Denied: This Admin account has been disabled.');
+      throw new AdminAuthError(
+        'ADMIN_DISABLED',
+        'Access Denied (ADMIN_DISABLED): This Admin account has been disabled.',
+      );
     }
     if (rec.role !== 'admin' && rec.role !== 'super_admin') {
-      throw new Error('Access Denied: Invalid Admin role.');
+      throw new AdminAuthError(
+        'INVALID_ROLE',
+        'Access Denied (INVALID_ROLE): Invalid Admin role in /admins/{uid}.',
+      );
     }
 
     adminState.currentAdmin = {
@@ -890,39 +1266,93 @@ async function verifyAndEnterAdmin(user) {
       status: rec.status,
     };
 
+    setAuthState(ADMIN_AUTH_STATES.AUTHORIZED, 'Admin authorization confirmed. Rendering dashboard…');
+
     const isSuper = rec.role === 'super_admin';
-    $('#adminRoleBadge').textContent = isSuper ? 'SUPER ADMIN' : 'ADMIN';
-    $('#adminRoleBadge').classList.toggle('is-super', isSuper);
-    $('#adminIdentityChip').textContent = user.email;
-    $('#navAdminsTab').hidden = !isSuper;
+    const roleBadge = $('#adminRoleBadge');
+    const idChip = $('#adminIdentityChip');
+    const adminsTab = $('#navAdminsTab');
+    if (roleBadge) {
+      roleBadge.textContent = isSuper ? 'SUPER ADMIN' : 'ADMIN';
+      roleBadge.classList.toggle('is-super', isSuper);
+    }
+    if (idChip) idChip.textContent = user.email;
+    if (adminsTab) adminsTab.hidden = !isSuper;
 
     showView('dashboard');
     selectAdminTab('overview');
-    await appendAdminLog('admin_login', user.uid, `Signed in via Firebase (${rec.role})`);
-    await refreshAllData();
+    setAuthState(ADMIN_AUTH_STATES.DASHBOARD);
+    diagLog('info', 'dashboard rendered', { uid: user.uid, role: rec.role, provider });
+
+    // Non-blocking post-render audit log + dashboard data hydration
+    await appendAdminLog('admin_login', user.uid, `Signed in via Firebase (${provider}, ${rec.role})`);
+    if (!isStale()) {
+      await refreshAllData().catch((dashErr) => {
+        const info = classifyAdminError(dashErr);
+        diagLog('warn', 'dashboard data hydration warning', { code: info.code });
+        notify(`Dashboard opened, but some data failed to load (${info.code}). Click Refresh Data to retry.`, true);
+      });
+    }
+
+    return { ok: true, state: ADMIN_AUTH_STATES.DASHBOARD, admin: adminState.currentAdmin };
   } catch (err) {
-    const showVerify = Boolean(err?.showVerifyBtn);
-    if (!showVerify) {
+    if (isStale()) return { ok: false, stale: true };
+    const classified = classifyAdminError(err);
+    diagLog('warn', 'admin verification failed', { uid: user?.uid || '', provider, code: classified.code });
+
+    if (!classified.showVerifyBtn) {
       await clients.authMod.signOut(clients.auth).catch(() => {});
     }
     adminState.currentAdmin = null;
+    setAuthState(ADMIN_AUTH_STATES.ERROR);
+    setAuthState(ADMIN_AUTH_STATES.UNAUTHENTICATED);
     showView('login');
-    const code = String(err?.code || '');
-    const msg = code.includes('permission')
-      ? 'Access Denied: This account is not authorized to access the Admin Panel.'
-      : (err?.message || 'Access Denied: This account is not authorized to access the Admin Panel.');
-    showLoginError(msg, showVerify);
+    showLoginError(classified.message, classified.showVerifyBtn);
+    return { ok: false, error: classified };
   }
 }
 
-async function initAdminApp() {
-  initTheme();
+export async function logoutAdmin() {
+  const clients = adminState.clients;
+  adminState.verificationSeq += 1;
+  adminState.authActionInProgress = true;
+  try {
+    await appendAdminLog('admin_logout', adminState.currentAdmin?.uid || '', 'Admin signed out');
+    if (clients?.auth && clients?.authMod?.signOut) {
+      await withTimeout(
+        clients.authMod.signOut(clients.auth),
+        4000,
+        'NETWORK_TIMEOUT',
+        'Sign-out timed out.',
+      ).catch(() => {});
+    }
+  } finally {
+    adminState.currentAdmin = null;
+    adminState.users = [];
+    adminState.usersMap = {};
+    adminState.admins = [];
+    adminState.builds = [];
+    adminState.logs = [];
+    adminState.announcements = [];
+    adminState.overview = null;
+    const passInput = $('#adminPasswordInput');
+    if (passInput) passInput.value = '';
+    showLoginError('');
+    setAuthState(ADMIN_AUTH_STATES.UNAUTHENTICATED);
+    showView('login');
+    adminState.authActionInProgress = false;
+  }
+}
+
+function bindStaticAdminListeners() {
   $('#adminThemeToggle')?.addEventListener('click', toggleTheme);
   $('#adminPassVisBtn')?.addEventListener('click', () => {
     const inp = $('#adminPasswordInput');
+    const visBtn = $('#adminPassVisBtn');
+    if (!inp || !visBtn) return;
     const show = inp.type === 'password';
     inp.type = show ? 'text' : 'password';
-    $('#adminPassVisBtn').textContent = show ? 'Hide' : 'Show';
+    visBtn.textContent = show ? 'Hide' : 'Show';
   });
 
   $$('.admin-nav-btn').forEach((btn) => {
@@ -932,19 +1362,75 @@ async function initAdminApp() {
   $('#userSearchInput')?.addEventListener('input', renderUsersTable);
   $('#userStatusFilter')?.addEventListener('change', renderUsersTable);
   $('#buildStatusFilter')?.addEventListener('change', renderBuildsTable);
-  $('#adminRefreshAllBtn')?.addEventListener('click', () => refreshAllData().then(() => notify('Data refreshed.')).catch((e) => notify(e.message, true)));
-  $('#userDetailCloseBtn')?.addEventListener('click', () => { $('#userDetailOverlay').hidden = true; });
-  $('#userDetailOverlay')?.addEventListener('click', (e) => { if (e.target === e.currentTarget) $('#userDetailOverlay').hidden = true; });
+  $('#adminRefreshAllBtn')?.addEventListener('click', () =>
+    refreshAllData()
+      .then(() => notify('Data refreshed.'))
+      .catch((e) => notify(classifyAdminError(e).message, true)),
+  );
+  $('#userDetailCloseBtn')?.addEventListener('click', () => {
+    const ov = $('#userDetailOverlay');
+    if (ov) ov.hidden = true;
+  });
+  $('#userDetailOverlay')?.addEventListener('click', (e) => {
+    if (e.target === e.currentTarget) e.currentTarget.hidden = true;
+  });
   $('#toggleBootstrapBtn')?.addEventListener('click', () => {
     const guide = $('#adminBootstrapGuide');
     if (guide) guide.hidden = !guide.hidden;
   });
+}
 
-  const clients = await getFirebaseClients();
+export async function initAdminApp({
+  doc = null,
+  getClients = getFirebaseClients,
+  timeoutMs = DEFAULT_VERIFY_TIMEOUT_MS,
+  fetchImpl = undefined,
+  forceReset = false,
+} = {}) {
+  if (forceReset) {
+    if (typeof adminState.authUnsub === 'function') {
+      try { adminState.authUnsub(); } catch { /* ignore */ }
+    }
+    adminState.initialized = false;
+    adminState.authUnsub = null;
+    adminState.currentAdmin = null;
+    adminState.verificationSeq = 0;
+    adminState.authActionInProgress = false;
+  }
+
+  if (adminState.initialized) return;
+  adminState.initialized = true;
+  adminState.doc = doc || (typeof document !== 'undefined' ? document : null);
+  adminState.timeoutMs = timeoutMs;
+  adminState.fetchImpl = fetchImpl;
+
+  initTheme();
+  bindStaticAdminListeners();
+
+  setAuthState(ADMIN_AUTH_STATES.INITIALIZING, 'Initializing Firebase authentication…');
+  showView('boot');
+  showLoginError('');
+
+  const clients = await withTimeout(
+    getClients(),
+    timeoutMs,
+    'FIREBASE_CONFIG_ERROR',
+    'Configuration Error (FIREBASE_CONFIG_ERROR): Firebase initialization timed out.',
+  ).catch((err) => {
+    diagLog('error', 'getFirebaseClients failed', { code: err?.code || 'FIREBASE_CONFIG_ERROR' });
+    return null;
+  });
+
   adminState.clients = clients;
-  if (!clients) {
+  if (!clients?.auth || !clients?.authMod || !clients?.db || !clients?.dbMod) {
+    const initErr = getFirebaseInitError();
+    const classified = classifyAdminError(
+      initErr || new AdminAuthError('FIREBASE_CONFIG_ERROR', 'Configuration Error (FIREBASE_CONFIG_ERROR): Could not initialize Firebase SDK.'),
+    );
+    setAuthState(ADMIN_AUTH_STATES.ERROR);
+    setAuthState(ADMIN_AUTH_STATES.UNAUTHENTICATED);
     showView('login');
-    showLoginError('Could not initialize Firebase SDK.');
+    showLoginError(classified.message);
     return;
   }
 
@@ -954,10 +1440,15 @@ async function initAdminApp() {
     const user = auth.currentUser;
     if (!user) return;
     try {
-      await authMod.sendEmailVerification(user);
+      await withTimeout(
+        authMod.sendEmailVerification(user),
+        timeoutMs,
+        'NETWORK_TIMEOUT',
+        'Sending verification email timed out.',
+      );
       notify(`Verification email sent to ${user.email}. Verify your inbox, then sign in again.`);
     } catch (err) {
-      notify(err?.message || 'Could not send verification email.', true);
+      notify(classifyAdminError(err).message || 'Could not send verification email.', true);
     }
   });
 
@@ -965,19 +1456,32 @@ async function initAdminApp() {
     showLoginError('');
     const btn = $('#adminGoogleBtn');
     setBusy(btn, true, 'Signing in with Google…');
+    adminState.authActionInProgress = true;
     try {
       const provider = new authMod.GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });
       const cred = await authMod.signInWithPopup(auth, provider);
-      await verifyAndEnterAdmin(cred.user);
+      await verifyAndEnterAdmin(cred.user, { provider: 'google', timeoutMs, fetchImpl });
     } catch (err) {
       if (err?.code === 'auth/popup-blocked') {
-        const provider = new authMod.GoogleAuthProvider();
-        await authMod.signInWithRedirect(auth, provider);
-        return;
+        try {
+          const provider = new authMod.GoogleAuthProvider();
+          provider.setCustomParameters({ prompt: 'select_account' });
+          await authMod.signInWithRedirect(auth, provider);
+          return;
+        } catch (redirErr) {
+          const info = classifyAdminError(redirErr);
+          showView('login');
+          showLoginError(info.message);
+          return;
+        }
       }
-      showLoginError(err?.message || 'Google sign-in failed.');
+      const info = classifyAdminError(err);
+      setAuthState(ADMIN_AUTH_STATES.UNAUTHENTICATED);
+      showView('login');
+      showLoginError(info.message, info.showVerifyBtn);
     } finally {
+      adminState.authActionInProgress = false;
       setBusy(btn, false);
     }
   });
@@ -985,21 +1489,27 @@ async function initAdminApp() {
   $('#adminEmailForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     showLoginError('');
-    const email = ($('#adminEmailInput').value || '').trim();
-    const pass = $('#adminPasswordInput').value || '';
+    const email = ($('#adminEmailInput')?.value || '').trim();
+    const pass = $('#adminPasswordInput')?.value || '';
     if (!email || !pass) {
       showLoginError('Enter both admin email and password.');
       return;
     }
     const btn = $('#adminEmailSubmitBtn');
     setBusy(btn, true, 'Signing in…');
+    adminState.authActionInProgress = true;
     try {
       const cred = await authMod.signInWithEmailAndPassword(auth, email, pass);
-      $('#adminPasswordInput').value = '';
-      await verifyAndEnterAdmin(cred.user);
+      const passEl = $('#adminPasswordInput');
+      if (passEl) passEl.value = '';
+      await verifyAndEnterAdmin(cred.user, { provider: 'password', timeoutMs, fetchImpl });
     } catch (err) {
-      showLoginError(err?.message || 'Invalid email or password.');
+      const info = classifyAdminError(err);
+      setAuthState(ADMIN_AUTH_STATES.UNAUTHENTICATED);
+      showView('login');
+      showLoginError(info.message, info.showVerifyBtn);
     } finally {
+      adminState.authActionInProgress = false;
       setBusy(btn, false);
     }
   });
@@ -1011,7 +1521,7 @@ async function initAdminApp() {
     }
     const btn = $('#saveSettingsBtn');
     const savedBadge = $('#settingsSavedBadge');
-    savedBadge.hidden = true;
+    if (savedBadge) savedBadge.hidden = true;
     setBusy(btn, true, 'Saving…');
     try {
       const maint = $('#swMaintenance').checked;
@@ -1028,13 +1538,13 @@ async function initAdminApp() {
         updatedBy: adminState.currentAdmin.email,
       };
       await dbMod.set(dbMod.ref(db, 'system/settings'), next);
-      await appendAdminLog('update_settings', 'system/settings', `Updated auth/system policy switches`);
+      await appendAdminLog('update_settings', 'system/settings', 'Updated auth/system policy switches');
       adminState.settings = normalizeSystemSettings(next);
-      savedBadge.hidden = false;
+      if (savedBadge) savedBadge.hidden = false;
       notify('System settings updated.');
       await refreshAllData();
     } catch (err) {
-      notify(err.message || 'Could not save settings.', true);
+      notify(classifyAdminError(err).message || 'Could not save settings.', true);
     } finally {
       setBusy(btn, false);
     }
@@ -1073,7 +1583,7 @@ async function initAdminApp() {
       notify(`Added ${email} as ${role}.`);
       await refreshAllData();
     } catch (err) {
-      notify(err.message || 'Could not add admin.', true);
+      notify(classifyAdminError(err).message || 'Could not add admin.', true);
     } finally {
       setBusy(btn, false);
     }
@@ -1118,32 +1628,107 @@ async function initAdminApp() {
       notify('Announcement published.');
       await refreshAllData();
     } catch (err) {
-      notify(err.message || 'Could not save announcement.', true);
+      notify(classifyAdminError(err).message || 'Could not save announcement.', true);
     } finally {
       setBusy(btn, false);
     }
   });
 
-  $('#adminLogoutBtn')?.addEventListener('click', async () => {
-    await appendAdminLog('admin_logout', adminState.currentAdmin?.uid || '', 'Admin signed out');
-    await authMod.signOut(auth).catch(() => {});
-    adminState.currentAdmin = null;
-    showView('login');
+  $('#adminLogoutBtn')?.addEventListener('click', () => {
+    void logoutAdmin();
   });
 
-  try {
-    const redirectCred = await authMod.getRedirectResult(auth);
-    if (redirectCred?.user) {
-      await verifyAndEnterAdmin(redirectCred.user);
-      return;
-    }
-  } catch { /* ignore */ }
+  let bootSettled = false;
+  let firstAuthCallbackSeen = false;
+  let resolveInitialAuth = null;
+  const initialAuthPromise = new Promise((resolve) => {
+    resolveInitialAuth = resolve;
+  });
 
-  if (auth.currentUser) {
-    await verifyAndEnterAdmin(auth.currentUser);
+  if (typeof authMod.onAuthStateChanged === 'function') {
+    adminState.authUnsub = authMod.onAuthStateChanged(
+      auth,
+      (user) => {
+        if (!firstAuthCallbackSeen) {
+          firstAuthCallbackSeen = true;
+          resolveInitialAuth?.(user || null);
+        }
+        if (!bootSettled || adminState.authActionInProgress) return;
+        if (user) {
+          if (adminState.authState === ADMIN_AUTH_STATES.DASHBOARD && adminState.currentAdmin?.uid === user.uid) {
+            return;
+          }
+          void verifyAndEnterAdmin(user, { provider: 'session', timeoutMs, fetchImpl });
+        } else {
+          if (adminState.authState !== ADMIN_AUTH_STATES.UNAUTHENTICATED && adminState.authState !== ADMIN_AUTH_STATES.ERROR) {
+            adminState.verificationSeq += 1;
+            adminState.currentAdmin = null;
+            setAuthState(ADMIN_AUTH_STATES.UNAUTHENTICATED);
+            showView('login');
+          }
+        }
+      },
+      (authErr) => {
+        if (!firstAuthCallbackSeen) {
+          firstAuthCallbackSeen = true;
+          resolveInitialAuth?.(null);
+        }
+        const info = classifyAdminError(authErr);
+        diagLog('error', 'onAuthStateChanged error', { code: info.code });
+        if (bootSettled && !adminState.authActionInProgress) {
+          adminState.currentAdmin = null;
+          setAuthState(ADMIN_AUTH_STATES.UNAUTHENTICATED);
+          showView('login');
+          showLoginError(info.message);
+        }
+      },
+    );
   } else {
+    resolveInitialAuth?.(auth.currentUser || null);
+  }
+
+  let redirectError = null;
+  try {
+    if (typeof authMod.getRedirectResult === 'function') {
+      const redirectCred = await withTimeout(
+        authMod.getRedirectResult(auth),
+        timeoutMs,
+        'NETWORK_TIMEOUT',
+        'Google redirect sign-in timed out.',
+      );
+      if (redirectCred?.user) {
+        bootSettled = true;
+        await verifyAndEnterAdmin(redirectCred.user, { provider: 'google_redirect', timeoutMs, fetchImpl });
+        return;
+      }
+    }
+  } catch (err) {
+    redirectError = classifyAdminError(err);
+    diagLog('warn', 'getRedirectResult failed', { code: redirectError.code });
+  }
+
+  const initialUser = auth.currentUser
+    ? auth.currentUser
+    : await withTimeout(
+        initialAuthPromise,
+        Math.min(timeoutMs, 4000),
+        'NETWORK_TIMEOUT',
+        'Firebase Auth initialization timed out.',
+      ).catch(() => auth.currentUser || null);
+
+  bootSettled = true;
+
+  if (initialUser) {
+    await verifyAndEnterAdmin(initialUser, { provider: 'session', timeoutMs, fetchImpl });
+  } else {
+    setAuthState(ADMIN_AUTH_STATES.UNAUTHENTICATED);
     showView('login');
+    if (redirectError) {
+      showLoginError(redirectError.message, redirectError.showVerifyBtn);
+    }
   }
 }
 
-initAdminApp();
+if (typeof document !== 'undefined' && !globalThis.__BDTOOL_ADMIN_NO_AUTO_INIT__) {
+  void initAdminApp();
+}

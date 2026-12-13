@@ -85,11 +85,46 @@ export function getAppCheckSiteKey() {
   return DEFAULT_APP_CHECK_SITE_KEY;
 }
 
+export function validateFirebaseConfig(config = FIREBASE_CONFIG) {
+  if (!config || typeof config !== 'object') {
+    return { ok: false, code: 'FIREBASE_CONFIG_ERROR', message: 'Firebase configuration object is missing.' };
+  }
+  const required = ['apiKey', 'authDomain', 'databaseURL', 'projectId'];
+  for (const field of required) {
+    if (!String(config[field] || '').trim()) {
+      return {
+        ok: false,
+        code: 'FIREBASE_CONFIG_ERROR',
+        message: `Firebase configuration is missing "${field}".`,
+      };
+    }
+  }
+  if (!/^https:\/\/[a-z0-9.-]+/i.test(String(config.databaseURL))) {
+    return {
+      ok: false,
+      code: 'FIREBASE_CONFIG_ERROR',
+      message: 'Firebase Realtime Database URL is invalid.',
+    };
+  }
+  return { ok: true };
+}
+
 let clientsPromise = null;
+let lastFirebaseInitError = null;
+
+export function getFirebaseInitError() {
+  return lastFirebaseInitError;
+}
 
 export async function getFirebaseClients() {
   if (typeof window === 'undefined') return null;
+  const cfgCheck = validateFirebaseConfig(FIREBASE_CONFIG);
+  if (!cfgCheck.ok) {
+    lastFirebaseInitError = new AuthPolicyError(cfgCheck.message, { code: cfgCheck.code, status: 500 });
+    return null;
+  }
   if (!clientsPromise) {
+    lastFirebaseInitError = null;
     clientsPromise = (async () => {
       try {
         const [appMod, authMod, dbMod] = await Promise.all([
@@ -99,7 +134,7 @@ export async function getFirebaseClients() {
         ]);
         const fbApp = appMod.getApps().length ? appMod.getApps()[0] : appMod.initializeApp(FIREBASE_CONFIG);
         const auth = authMod.getAuth(fbApp);
-        const db = dbMod.getDatabase(fbApp);
+        const db = dbMod.getDatabase(fbApp, FIREBASE_CONFIG.databaseURL);
 
         let appCheck = null;
         let appCheckMod = null;
@@ -116,8 +151,23 @@ export async function getFirebaseClients() {
           }
         }
 
-        return { app: fbApp, auth, db, appMod, authMod, dbMod, appCheck, appCheckMod };
-      } catch {
+        return {
+          app: fbApp,
+          auth,
+          db,
+          databaseURL: FIREBASE_CONFIG.databaseURL,
+          appMod,
+          authMod,
+          dbMod,
+          appCheck,
+          appCheckMod,
+        };
+      } catch (err) {
+        clientsPromise = null;
+        lastFirebaseInitError = new AuthPolicyError(
+          redactSecrets(err?.message || 'Could not load Firebase Authentication or Realtime Database SDK.'),
+          { code: 'FIREBASE_CONFIG_ERROR', status: 500 },
+        );
         return null;
       }
     })();

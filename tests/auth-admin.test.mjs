@@ -11,7 +11,16 @@ import {
   inspectGitHubTokenPermissions,
   verifyClassicTokenDirect,
 } from '../js/firebase-auth.js';
-import { normalizeSystemSettings, redactSecrets } from '../js/firebase-config.js?v=17';
+import { normalizeSystemSettings, redactSecrets, validateFirebaseConfig } from '../js/firebase-config.js?v=17';
+globalThis.__BDTOOL_ADMIN_NO_AUTO_INIT__ = true;
+const {
+  ADMIN_AUTH_STATES,
+  adminState,
+  classifyAdminError,
+  initAdminApp,
+  logoutAdmin,
+  verifyAndEnterAdmin,
+} = await import('../js/admin.js?v=17');
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RULES = JSON.parse(fs.readFileSync(path.join(ROOT, 'database.rules.json'), 'utf8')).rules;
@@ -461,3 +470,440 @@ test('GitHub OAuth is primary login option, uses credentialFromResult, and never
   assert.match(appJs, /function clearActiveGitHubCredentials\(/);
   assert.match(appJs, /if \(app\.token\) clearActiveGitHubCredentials\('BAD_TOKEN'\)/);
 });
+
+/**
+ * Lightweight DOM + Firebase Auth/RTDB harness for exercising real js/admin.js
+ * state machine, verification, error classification, dashboard rendering, and logout.
+ */
+function makeMockElement(id = '', tagName = 'div') {
+  const listeners = new Map();
+  const children = [];
+  const classSet = new Set();
+  const el = {
+    id,
+    tagName: tagName.toUpperCase(),
+    hidden: false,
+    disabled: false,
+    value: '',
+    checked: false,
+    type: 'text',
+    textContent: '',
+    dataset: {},
+    attributes: {},
+    classList: {
+      toggle(cls, force) {
+        if (force === undefined) {
+          if (classSet.has(cls)) classSet.delete(cls);
+          else classSet.add(cls);
+        } else if (force) classSet.add(cls);
+        else classSet.delete(cls);
+      },
+      contains: (cls) => classSet.has(cls),
+    },
+    setAttribute(k, v) { this.attributes[k] = String(v); },
+    getAttribute(k) { return this.attributes[k] ?? null; },
+    append(...nodes) { children.push(...nodes); },
+    appendChild(node) { children.push(node); return node; },
+    replaceChildren(...nodes) { children.length = 0; children.push(...nodes); },
+    get children() { return children; },
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    },
+    async trigger(type, extra = {}) {
+      const event = {
+        type,
+        target: el,
+        currentTarget: el,
+        preventDefault() {},
+        ...extra,
+      };
+      for (const fn of listeners.get(type) || []) {
+        await fn(event);
+      }
+    },
+  };
+  return el;
+}
+
+function createAdminMockDom() {
+  const ids = [
+    'adminThemeToggle', 'adminSessionBox', 'adminRoleBadge', 'adminIdentityChip', 'adminLogoutBtn',
+    'adminBootSection', 'adminBootTitle', 'adminBootMessage', 'adminLoginSection',
+    'adminGoogleBtn', 'adminEmailForm', 'adminEmailInput', 'adminPasswordInput', 'adminPassVisBtn',
+    'adminLoginError', 'adminVerifyEmailBtn', 'adminEmailSubmitBtn', 'toggleBootstrapBtn', 'adminBootstrapGuide',
+    'adminDashboardSection', 'navAdminsTab', 'adminRefreshAllBtn',
+    'statTotalUsers', 'statActiveUsers', 'statPendingUsers', 'statSuspendedUsers', 'statTotalProjects', 'statTotalBuilds', 'statBuildsBreakdown',
+    'overviewSwitchesList', 'overviewRecentLogs',
+    'swGoogleLogin', 'swGithubOAuth', 'swClassicToken', 'swRegistration', 'swManualApproval', 'swMaintenance', 'cfgMaintenanceMsg',
+    'settingsSuperOnlyHint', 'saveSettingsBtn', 'settingsSavedBadge', 'adminSettingsForm',
+    'userSearchInput', 'userStatusFilter', 'usersTableBody', 'usersEmptyHint',
+    'addAdminForm', 'newAdminEmail', 'newAdminUid', 'newAdminName', 'newAdminRole', 'addAdminSubmitBtn', 'adminsTableBody',
+    'githubStatusGrid', 'buildStatusFilter', 'buildsTableBody', 'buildsEmptyHint',
+    'logsTableBody', 'logsEmptyHint',
+    'announcementForm', 'annEditId', 'annTitleInput', 'annSeveritySelect', 'annMessageInput', 'annFormHeading', 'annSubmitBtn', 'annCancelEditBtn', 'announcementsList',
+    'userDetailOverlay', 'userDetailTitle', 'userDetailMeta', 'userDetailBody', 'userDetailCloseBtn',
+    'adminNotice',
+  ];
+  const byId = new Map();
+  for (const id of ids) byId.set(id, makeMockElement(id));
+  byId.get('adminBootSection').hidden = true;
+  byId.get('adminDashboardSection').hidden = true;
+  byId.get('adminSessionBox').hidden = true;
+  byId.get('adminLoginError').hidden = true;
+  byId.get('adminVerifyEmailBtn').hidden = true;
+  byId.get('navAdminsTab').hidden = true;
+  byId.get('userStatusFilter').value = 'all';
+  byId.get('buildStatusFilter').value = 'all';
+
+  const navBtns = ['overview', 'settings', 'users', 'admins', 'github', 'builds', 'logs', 'announcements'].map((tab) => {
+    const b = makeMockElement(`nav_${tab}`, 'button');
+    b.dataset.admintab = tab;
+    return b;
+  });
+  const panes = ['overview', 'settings', 'users', 'admins', 'github', 'builds', 'logs', 'announcements'].map((tab) => {
+    const p = makeMockElement(`pane_${tab}`, 'div');
+    p.dataset.adminpane = tab;
+    return p;
+  });
+
+  return {
+    byId,
+    navBtns,
+    panes,
+    documentElement: makeMockElement('html', 'html'),
+    createElement: (tag) => makeMockElement('', tag),
+    querySelector(sel) {
+      if (sel.startsWith('#')) return byId.get(sel.slice(1)) || null;
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel === '.admin-nav-btn') return navBtns;
+      if (sel === '.admin-pane') return panes;
+      return [];
+    },
+  };
+}
+
+function createMockFirebaseEnv({ rtdbData = {}, onGet = null, currentUser = null, redirectResult = null } = {}) {
+  const authListeners = new Set();
+  const auth = { currentUser };
+  const authMod = {
+    GoogleAuthProvider: class {
+      setCustomParameters() {}
+    },
+    onAuthStateChanged(_auth, cb) {
+      authListeners.add(cb);
+      queueMicrotask(() => cb(auth.currentUser));
+      return () => authListeners.delete(cb);
+    },
+    getRedirectResult: async () => redirectResult,
+    signInWithPopup: async () => ({ user: auth.currentUser }),
+    signInWithRedirect: async () => {},
+    signInWithEmailAndPassword: async () => ({ user: auth.currentUser }),
+    signOut: async () => {
+      auth.currentUser = null;
+      for (const cb of authListeners) cb(null);
+    },
+    sendEmailVerification: async () => {},
+  };
+
+  function getPathVal(pathStr) {
+    const segs = String(pathStr || '').split('/').filter(Boolean);
+    let cur = rtdbData;
+    for (const s of segs) {
+      if (cur == null || typeof cur !== 'object') {
+        cur = undefined;
+        break;
+      }
+      cur = cur[s];
+    }
+    return cur;
+  }
+
+  const db = {};
+  const dbMod = {
+    ref: (_db, pathStr) => ({ pathStr }),
+    get: async ({ pathStr }) => {
+      if (typeof onGet === 'function') {
+        const custom = await onGet(pathStr);
+        if (custom !== undefined) return custom;
+      }
+      const val = getPathVal(pathStr);
+      return {
+        exists: () => val !== undefined && val !== null,
+        val: () => (val === undefined ? null : structuredClone(val)),
+      };
+    },
+    set: async () => {},
+    update: async () => {},
+    remove: async () => {},
+  };
+
+  return {
+    auth,
+    authMod,
+    db,
+    dbMod,
+    databaseURL: 'https://golden-ripsaw-449503-c9-default-rtdb.firebaseio.com',
+  };
+}
+
+function makeMockUser(overrides = {}) {
+  return {
+    uid: 'uid_super',
+    email: 'owner@example.com',
+    emailVerified: true,
+    displayName: 'Owner Super',
+    reload: async () => {},
+    getIdToken: async () => 'mock-id-token',
+    ...overrides,
+  };
+}
+
+test('Admin auth scenarios 1-6: Super Admin, Admin, Missing record, Disabled, Unverified email, Invalid role', async () => {
+  const baseRtdb = {
+    admins: {
+      uid_super: { email: 'owner@example.com', role: 'super_admin', status: 'active', createdAt: 1765600000000 },
+      uid_admin: { email: 'mod@example.com', role: 'admin', status: 'active', createdAt: 1765600000000 },
+      uid_disabled: { email: 'off@example.com', role: 'admin', status: 'disabled', createdAt: 1765600000000 },
+      uid_badrole: { email: 'bad@example.com', role: 'moderator', status: 'active', createdAt: 1765600000000 },
+    },
+    system: { settings: { googleLoginEnabled: true } },
+    users: {
+      u1: { profile: { email: 'u1@example.com', createdAt: 1765600000000 }, status: { accountStatus: 'active', approvalStatus: 'approved' } },
+    },
+    builds: {},
+    adminLogs: {},
+    system_unused: {},
+  };
+
+  // 1. Valid Super Admin
+  {
+    const doc = createAdminMockDom();
+    const env = createMockFirebaseEnv({ rtdbData: baseRtdb });
+    await initAdminApp({ doc, getClients: async () => env, timeoutMs: 80, fetchImpl: null, forceReset: true });
+    const res = await verifyAndEnterAdmin(makeMockUser({ uid: 'uid_super', email: 'owner@example.com' }), { provider: 'google' });
+    assert.equal(res.ok, true);
+    assert.equal(adminState.authState, ADMIN_AUTH_STATES.DASHBOARD);
+    assert.equal(doc.byId.get('adminBootSection').hidden, true);
+    assert.equal(doc.byId.get('adminLoginSection').hidden, true);
+    assert.equal(doc.byId.get('adminDashboardSection').hidden, false);
+    assert.equal(doc.byId.get('adminRoleBadge').textContent, 'SUPER ADMIN');
+    assert.equal(doc.byId.get('navAdminsTab').hidden, false);
+  }
+
+  // 2. Valid Admin (non-super)
+  {
+    const doc = createAdminMockDom();
+    const env = createMockFirebaseEnv({ rtdbData: baseRtdb });
+    await initAdminApp({ doc, getClients: async () => env, timeoutMs: 80, fetchImpl: null, forceReset: true });
+    const res = await verifyAndEnterAdmin(makeMockUser({ uid: 'uid_admin', email: 'mod@example.com' }), { provider: 'password' });
+    assert.equal(res.ok, true);
+    assert.equal(adminState.authState, ADMIN_AUTH_STATES.DASHBOARD);
+    assert.equal(doc.byId.get('adminDashboardSection').hidden, false);
+    assert.equal(doc.byId.get('adminRoleBadge').textContent, 'ADMIN');
+    assert.equal(doc.byId.get('navAdminsTab').hidden, true);
+  }
+
+  // 3. Missing admin record
+  {
+    const doc = createAdminMockDom();
+    const env = createMockFirebaseEnv({ rtdbData: baseRtdb });
+    await initAdminApp({ doc, getClients: async () => env, timeoutMs: 80, fetchImpl: null, forceReset: true });
+    const res = await verifyAndEnterAdmin(makeMockUser({ uid: 'uid_unknown', email: 'nobody@example.com' }));
+    assert.equal(res.ok, false);
+    assert.equal(res.error.code, 'ADMIN_RECORD_MISSING');
+    assert.equal(adminState.authState, ADMIN_AUTH_STATES.UNAUTHENTICATED);
+    assert.equal(doc.byId.get('adminBootSection').hidden, true);
+    assert.equal(doc.byId.get('adminLoginSection').hidden, false);
+    assert.match(doc.byId.get('adminLoginError').textContent, /ADMIN_RECORD_MISSING/);
+  }
+
+  // 4. Disabled admin
+  {
+    const doc = createAdminMockDom();
+    const env = createMockFirebaseEnv({ rtdbData: baseRtdb });
+    await initAdminApp({ doc, getClients: async () => env, timeoutMs: 80, fetchImpl: null, forceReset: true });
+    const res = await verifyAndEnterAdmin(makeMockUser({ uid: 'uid_disabled', email: 'off@example.com' }));
+    assert.equal(res.ok, false);
+    assert.equal(res.error.code, 'ADMIN_DISABLED');
+    assert.equal(doc.byId.get('adminBootSection').hidden, true);
+    assert.equal(doc.byId.get('adminLoginSection').hidden, false);
+    assert.match(doc.byId.get('adminLoginError').textContent, /ADMIN_DISABLED/);
+  }
+
+  // 5. Unverified email
+  {
+    const doc = createAdminMockDom();
+    const env = createMockFirebaseEnv({ rtdbData: baseRtdb });
+    await initAdminApp({ doc, getClients: async () => env, timeoutMs: 80, fetchImpl: null, forceReset: true });
+    const res = await verifyAndEnterAdmin(makeMockUser({ uid: 'uid_super', email: 'owner@example.com', emailVerified: false }));
+    assert.equal(res.ok, false);
+    assert.equal(res.error.code, 'EMAIL_UNVERIFIED');
+    assert.equal(doc.byId.get('adminBootSection').hidden, true);
+    assert.equal(doc.byId.get('adminVerifyEmailBtn').hidden, false);
+    assert.match(doc.byId.get('adminLoginError').textContent, /EMAIL_UNVERIFIED/);
+  }
+
+  // 6. Invalid role
+  {
+    const doc = createAdminMockDom();
+    const env = createMockFirebaseEnv({ rtdbData: baseRtdb });
+    await initAdminApp({ doc, getClients: async () => env, timeoutMs: 80, fetchImpl: null, forceReset: true });
+    const res = await verifyAndEnterAdmin(makeMockUser({ uid: 'uid_badrole', email: 'bad@example.com' }));
+    assert.equal(res.ok, false);
+    assert.equal(res.error.code, 'INVALID_ROLE');
+    assert.equal(doc.byId.get('adminBootSection').hidden, true);
+    assert.match(doc.byId.get('adminLoginError').textContent, /INVALID_ROLE/);
+  }
+});
+
+test('Admin auth scenarios 7-8: RTDB PERMISSION_DENIED, Network Timeout, and REST fallback recovery', async () => {
+  // 7. RTDB permission denied
+  {
+    const doc = createAdminMockDom();
+    const env = createMockFirebaseEnv({
+      onGet: async (pathStr) => {
+        if (pathStr.startsWith('admins/')) {
+          throw Object.assign(new Error('Permission denied'), { code: 'PERMISSION_DENIED' });
+        }
+        return undefined;
+      },
+    });
+    await initAdminApp({ doc, getClients: async () => env, timeoutMs: 80, fetchImpl: null, forceReset: true });
+    const res = await verifyAndEnterAdmin(makeMockUser());
+    assert.equal(res.ok, false);
+    assert.equal(res.error.code, 'PERMISSION_DENIED');
+    assert.equal(doc.byId.get('adminBootSection').hidden, true);
+    assert.equal(doc.byId.get('adminLoginSection').hidden, false);
+    assert.match(doc.byId.get('adminLoginError').textContent, /PERMISSION_DENIED/);
+  }
+
+  // 8a. Network timeout when both SDK and REST fail/unavailable
+  {
+    const doc = createAdminMockDom();
+    const env = createMockFirebaseEnv({
+      onGet: async (pathStr) => {
+        if (pathStr.startsWith('admins/')) {
+          return new Promise(() => {}); // Never resolves (simulates hung RTDB WebSocket)
+        }
+        return undefined;
+      },
+    });
+    await initAdminApp({ doc, getClients: async () => env, timeoutMs: 35, fetchImpl: null, forceReset: true });
+    const res = await verifyAndEnterAdmin(makeMockUser(), { timeoutMs: 35, fetchImpl: null });
+    assert.equal(res.ok, false);
+    assert.equal(res.error.code, 'NETWORK_TIMEOUT');
+    assert.equal(doc.byId.get('adminBootSection').hidden, true);
+    assert.equal(doc.byId.get('adminLoginSection').hidden, false);
+    assert.match(doc.byId.get('adminLoginError').textContent, /NETWORK_TIMEOUT/);
+  }
+
+  // 8b. RTDB SDK hangs (e.g. blocked WebSocket), REST fallback succeeds -> renders Dashboard!
+  {
+    const doc = createAdminMockDom();
+    const env = createMockFirebaseEnv({
+      onGet: async (pathStr) => {
+        if (pathStr === 'admins/uid_super') {
+          return new Promise(() => {}); // Simulate hung SDK socket
+        }
+        return undefined;
+      },
+    });
+    const mockFetch = async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ email: 'owner@example.com', role: 'super_admin', status: 'active', createdAt: 1765600000000 }),
+    });
+    await initAdminApp({ doc, getClients: async () => env, timeoutMs: 35, fetchImpl: mockFetch, forceReset: true });
+    const res = await verifyAndEnterAdmin(makeMockUser(), { timeoutMs: 35, fetchImpl: mockFetch });
+    assert.equal(res.ok, true);
+    assert.equal(adminState.authState, ADMIN_AUTH_STATES.DASHBOARD);
+    assert.equal(doc.byId.get('adminDashboardSection').hidden, false);
+  }
+});
+
+test('Admin auth scenarios 9-12: Google login, Email/Password login, Dashboard rendering, and Logout + subsequent login', async () => {
+  const rtdbData = {
+    admins: {
+      uid_google: { email: 'google-admin@example.com', role: 'super_admin', status: 'active', createdAt: 1765600000000 },
+      uid_email: { email: 'email-admin@example.com', role: 'admin', status: 'active', createdAt: 1765600000000 },
+    },
+    system: {
+      settings: { googleLoginEnabled: true, githubOAuthEnabled: true, classicTokenEnabled: false, registrationEnabled: true, manualApprovalEnabled: false, maintenanceMode: false },
+      publicStats: { totalBuilds: 42 },
+      announcements: { a1: { id: 'a1', title: 'Live', message: 'Ready', severity: 'info', active: true, createdAt: 1000 } },
+    },
+    users: {
+      u1: { profile: { email: 'user1@example.com', createdAt: 1000 }, status: { accountStatus: 'active', approvalStatus: 'approved' }, projects: { p1: {} } },
+    },
+    builds: { b1: { id: 'b1', appName: 'Demo', status: 'completed', conclusion: 'success', createdAt: 2000 } },
+    adminLogs: {},
+  };
+
+  const doc = createAdminMockDom();
+  const env = createMockFirebaseEnv({ rtdbData });
+  env.authMod.signInWithPopup = async () => {
+    const user = makeMockUser({ uid: 'uid_google', email: 'google-admin@example.com', displayName: 'Google Admin' });
+    env.auth.currentUser = user;
+    return { user };
+  };
+  env.authMod.signInWithEmailAndPassword = async (_auth, email) => {
+    const user = makeMockUser({ uid: 'uid_email', email, displayName: 'Email Admin' });
+    env.auth.currentUser = user;
+    return { user };
+  };
+
+  await initAdminApp({ doc, getClients: async () => env, timeoutMs: 80, fetchImpl: null, forceReset: true });
+  assert.equal(adminState.authState, ADMIN_AUTH_STATES.UNAUTHENTICATED);
+  assert.equal(doc.byId.get('adminLoginSection').hidden, false);
+
+  // 9 & 11. Google login -> Dashboard rendered with stats
+  await doc.byId.get('adminGoogleBtn').trigger('click');
+  assert.equal(adminState.authState, ADMIN_AUTH_STATES.DASHBOARD);
+  assert.equal(doc.byId.get('adminBootSection').hidden, true);
+  assert.equal(doc.byId.get('adminLoginSection').hidden, true);
+  assert.equal(doc.byId.get('adminDashboardSection').hidden, false);
+  assert.equal(doc.byId.get('adminSessionBox').hidden, false);
+  assert.equal(doc.byId.get('adminIdentityChip').textContent, 'google-admin@example.com');
+  assert.equal(doc.byId.get('statTotalUsers').textContent, '1');
+  assert.equal(doc.byId.get('statTotalBuilds').textContent, '42');
+  assert.equal(doc.byId.get('adminGoogleBtn').disabled, false);
+
+  // 12. Logout -> resets state cleanly, then 10. Email/Password login -> Dashboard rendered
+  await logoutAdmin();
+  assert.equal(adminState.authState, ADMIN_AUTH_STATES.UNAUTHENTICATED);
+  assert.equal(adminState.currentAdmin, null);
+  assert.equal(doc.byId.get('adminDashboardSection').hidden, true);
+  assert.equal(doc.byId.get('adminLoginSection').hidden, false);
+
+  doc.byId.get('adminEmailInput').value = 'email-admin@example.com';
+  doc.byId.get('adminPasswordInput').value = 'correct-horse-battery-staple';
+  await doc.byId.get('adminEmailForm').trigger('submit');
+
+  assert.equal(adminState.authState, ADMIN_AUTH_STATES.DASHBOARD);
+  assert.equal(doc.byId.get('adminPasswordInput').value, '');
+  assert.equal(doc.byId.get('adminDashboardSection').hidden, false);
+  assert.equal(doc.byId.get('adminRoleBadge').textContent, 'ADMIN');
+  assert.equal(doc.byId.get('adminIdentityChip').textContent, 'email-admin@example.com');
+  assert.equal(doc.byId.get('navAdminsTab').hidden, true);
+  assert.equal(doc.byId.get('adminEmailSubmitBtn').disabled, false);
+});
+
+test('Admin config validation & Firebase config error classification', async () => {
+  assert.equal(validateFirebaseConfig(null).ok, false);
+  assert.equal(validateFirebaseConfig({ apiKey: 'k', authDomain: 'a', databaseURL: 'http://bad', projectId: 'p' }).ok, false);
+  assert.equal(validateFirebaseConfig({ apiKey: 'k', authDomain: 'a', databaseURL: 'https://x.firebaseio.com', projectId: 'p' }).ok, true);
+
+  const cfgErr = classifyAdminError({ code: 'auth/invalid-api-key', message: 'Invalid API key' });
+  assert.equal(cfgErr.code, 'FIREBASE_CONFIG_ERROR');
+
+  const doc = createAdminMockDom();
+  await initAdminApp({ doc, getClients: async () => null, timeoutMs: 50, fetchImpl: null, forceReset: true });
+  assert.equal(adminState.authState, ADMIN_AUTH_STATES.UNAUTHENTICATED);
+  assert.equal(doc.byId.get('adminBootSection').hidden, true);
+  assert.equal(doc.byId.get('adminLoginSection').hidden, false);
+  assert.match(doc.byId.get('adminLoginError').textContent, /FIREBASE_CONFIG_ERROR/);
+});
+
