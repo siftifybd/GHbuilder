@@ -46,7 +46,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  if (/\/(?:admin|verify-email)(?:\/|$)/.test(url.pathname)) {
+  if (/\/(?:admin|verify-email)(?:\/|$)|\/(?:sitemap\.xml|robots\.txt)$/.test(url.pathname)) {
     event.respondWith(fetch(req));
     return;
   }

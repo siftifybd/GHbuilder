@@ -165,6 +165,40 @@ function verifyDist() {
     }
   }
 
+  const sitemapPath = path.join(DIST_DIR, 'sitemap.xml');
+  if (fs.existsSync(sitemapPath)) {
+    const sitemapText = fs.readFileSync(sitemapPath, 'utf8').trim();
+    if (!sitemapText.startsWith('<?xml version="1.0" encoding="UTF-8"?>')) {
+      failures.push('sitemap.xml must start with UTF-8 XML declaration');
+    }
+    if (!/<urlset\b[^>]*xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9"/.test(sitemapText) || !sitemapText.endsWith('</urlset>')) {
+      failures.push('sitemap.xml is missing valid <urlset> root element');
+    }
+    const locs = [...sitemapText.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1].trim());
+    if (locs.length === 0) {
+      failures.push('sitemap.xml contains no <loc> entries');
+    }
+    for (const loc of locs) {
+      if (!/^https:\/\/bdtoolbox\.pages\.dev(\/|$)/.test(loc)) {
+        failures.push(`sitemap.xml contains non-production <loc>: "${loc}"`);
+      }
+      if (/localhost|127\.0\.0\.1|\.run\.app/i.test(loc)) {
+        failures.push(`sitemap.xml contains forbidden dev/preview <loc>: "${loc}"`);
+      }
+    }
+  }
+
+  const robotsPath = path.join(DIST_DIR, 'robots.txt');
+  if (fs.existsSync(robotsPath)) {
+    const robotsText = fs.readFileSync(robotsPath, 'utf8');
+    if (!/^User-agent:\s*\*/m.test(robotsText) || !/^Allow:\s*\//m.test(robotsText)) {
+      failures.push('robots.txt must allow crawlers with User-agent: * and Allow: /');
+    }
+    if (!/^Sitemap:\s*https:\/\/bdtoolbox\.pages\.dev\/sitemap\.xml\s*$/m.test(robotsText)) {
+      failures.push('robots.txt must contain exact Sitemap: https://bdtoolbox.pages.dev/sitemap.xml directive');
+    }
+  }
+
   if (failures.length > 0) {
     throw new Error(`dist verification failed:\n- ${failures.join('\n- ')}`);
   }

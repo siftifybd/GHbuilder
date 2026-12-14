@@ -74,17 +74,28 @@ test('template/build-apk.yml does NOT silently fallback from failed Release buil
   assert.match(yml, /if \[ "\$\{#ASSETS\[@\]\}" -eq 0 \]; then/);
 });
 
-test('SEO verification meta tag, sitemap.xml absolute URL, and robots.txt are preserved', () => {
+test('SEO verification meta tag, canonical link, sitemap.xml XML structure, robots.txt, and _headers are valid', () => {
   const indexHtml = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   assert.match(
     indexHtml,
     /<meta name="google-site-verification" content="x4_sAY-6XVHu6yitlwlRYhywitxzLvqx5VQp5LUTu6I" \/>/,
   );
+  assert.match(indexHtml, /<link rel="canonical" href="https:\/\/bdtoolbox\.pages\.dev\/" \/>/);
 
   const sitemap = fs.readFileSync(new URL('../sitemap.xml', import.meta.url), 'utf8');
+  assert.match(sitemap, /^<\?xml version="1\.0" encoding="UTF-8"\?>/);
+  assert.match(sitemap, /<urlset xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9">/);
   assert.match(sitemap, /<loc>https:\/\/bdtoolbox\.pages\.dev\/<\/loc>/);
-  assert.doesNotMatch(sitemap, /llms\.txt/);
+  assert.match(sitemap, /<\/urlset>\s*$/);
+  assert.doesNotMatch(sitemap, /llms\.txt|localhost|127\.0\.0\.1|admin|verify-email/);
 
   const robots = fs.readFileSync(new URL('../robots.txt', import.meta.url), 'utf8');
-  assert.match(robots, /Sitemap: https:\/\/bdtoolbox\.pages\.dev\/sitemap\.xml/);
+  assert.match(robots, /^User-agent:\s*\*$/m);
+  assert.match(robots, /^Allow:\s*\/$/m);
+  assert.doesNotMatch(robots, /^Disallow:\s*\/$/m);
+  assert.match(robots, /^Sitemap:\s*https:\/\/bdtoolbox\.pages\.dev\/sitemap\.xml$/m);
+
+  const headers = fs.readFileSync(new URL('../_headers', import.meta.url), 'utf8');
+  assert.match(headers, /\/sitemap\.xml\s+Content-Type:\s*application\/xml;\s*charset=utf-8/);
+  assert.match(headers, /\/robots\.txt\s+Content-Type:\s*text\/plain;\s*charset=utf-8/);
 });
