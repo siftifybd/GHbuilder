@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bdtool-shell-v26';
+const CACHE_NAME = 'bdtool-shell-v31';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -8,15 +8,15 @@ const SHELL_ASSETS = [
   './pwa-512x512.png',
   './pwa-maskable-512x512.png',
   './apple-touch-icon.png',
-  './css/styles.css?v=17',
-  './js/app.js?v=17',
+  './css/styles.css?v=22',
+  './js/app.js?v=22',
   './js/github.js?v=16',
   './js/android.js?v=16',
   './js/validate.js?v=16',
   './js/i18n.js?v=16',
   './js/studio-kit.js?v=16',
   './js/firebase-config.js?v=17',
-  './js/firebase-auth.js?v=17',
+  './js/firebase-auth.js?v=18',
   './js/firebase-stats.js?v=17',
   './template/build-apk.yml',
 ];
@@ -46,7 +46,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  if (/\/admin(?:\/|$)/.test(url.pathname)) {
+  if (/\/(?:admin|verify-email)(?:\/|$)/.test(url.pathname)) {
     event.respondWith(fetch(req));
     return;
   }

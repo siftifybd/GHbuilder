@@ -5,20 +5,34 @@ import { getLang, setLang, t, applyStatic, LANGS, LANG_NAMES } from './i18n.js?v
 import { formatTotalBuildDisplay, initFirebaseStats, readCachedTotalBuilds } from './firebase-stats.js?v=17';
 import { AuthPolicyError, DEFAULT_SYSTEM_SETTINGS, getFirebaseClients } from './firebase-config.js?v=17';
 import {
+  changeAccountEmailFirebase,
+  changePasswordWithReauthFirebase,
   completeRedirectOAuthIfPresent,
   emptyGitHubTokenPermissions,
+  evaluateEmailGateAccess,
+  evaluatePasswordStrength,
   fetchPublicPolicyAndAnnouncements,
   inspectGitHubTokenPermissions,
+  mapFirebaseAuthError,
+  maskEmailAddress,
   reauthorizeGitHubOAuthFirebase,
   recordBuildToFirebase,
+  refreshEmailVerificationStatusFirebase,
+  registerWithEmailPasswordFirebase,
+  requireVerifiedEmailSession,
+  resendVerificationEmailFirebase,
+  sendPasswordResetFirebase,
+  signInWithEmailPasswordFirebase,
   signInWithGitHubOAuthFirebase,
   signInWithGoogleFirebase,
   signOutFirebaseUser,
   subscribePublicPolicyAndAnnouncements,
   syncFirebaseSessionIfSignedIn,
   syncProjectToFirebase,
+  updateDisplayNameFirebase,
+  validateEmailFormat,
   verifyClassicTokenDirect,
-} from './firebase-auth.js?v=17';
+} from './firebase-auth.js?v=18';
 import {
   GHBRIDGE_SNIPPETS,
   HTML_STARTER_TEMPLATES,
@@ -128,7 +142,15 @@ const app = {
   tokenPermissions: emptyGitHubTokenPermissions('UNINITIALIZED'),
   policyUnsub: null,
   bootDone: false,
-  lastActiveScreen: 'login',
+  lastActiveScreen: 'website',
+  pendingVerifyEmail: '',
+  pendingResetEmail: '',
+  userProfileMeta: null,
+  verifyCooldownTimer: null,
+  verifyCooldownUntil: 0,
+  resetCooldownTimer: null,
+  resetCooldownUntil: 0,
+  verifyRedirectTimer: null,
   repo: null,
   repoIsPrivate: true,
   repoVerified: false,
@@ -171,7 +193,9 @@ function applyTheme(theme) {
   const resolved = theme === 'dark' ? 'dark' : 'light';
   document.documentElement.setAttribute('data-theme', resolved);
   const metaTheme = document.querySelector('meta[name="theme-color"]');
-  if (metaTheme) metaTheme.setAttribute('content', resolved === 'dark' ? '#0a0f1d' : '#1d4ed8');
+  if (metaTheme) metaTheme.setAttribute('content', resolved === 'dark' ? '#090714' : '#6d28d9');
+  const txt = $('#themeToggleText');
+  if (txt) txt.textContent = resolved === 'dark' ? 'Dark' : 'Light';
   try { localStorage.setItem(THEME_KEY, resolved); } catch { /* ignore */ }
 }
 
@@ -328,7 +352,7 @@ function accountStorageKey(base) {
 }
 
 function normalizeAuthMethod(val) {
-  if (val === 'github_oauth' || val === 'google' || val === 'classic_token') return val;
+  if (val === 'github_oauth' || val === 'google' || val === 'password' || val === 'classic_token') return val;
   return 'classic_token';
 }
 
@@ -727,18 +751,27 @@ function applySystemPolicyToUI(settings) {
   const googleBox = $('#googleLoginBox');
   const oauthBox = $('#oauthLoginBox');
   const classicBox = $('#classicTokenLoginBox');
+  const classicDetails = $('#classicTokenDetails');
   const unavailBox = $('#authUnavailableBox');
   const regClosed = $('#regClosedNotice');
+  const gotoRegBtn = $('#gotoRegisterBtn');
+  const modeRegBtn = $('#loginModeRegBtn');
+  const drawerRegBtn = $('#drawerRegisterBtn');
 
   if (googleBox) googleBox.hidden = next.googleLoginEnabled === false;
   if (oauthBox) oauthBox.hidden = !next.githubOAuthEnabled;
   if (classicBox) classicBox.hidden = !next.classicTokenEnabled;
+  if (classicDetails) classicDetails.hidden = !next.classicTokenEnabled;
   if (unavailBox) unavailBox.hidden = Boolean(next.googleLoginEnabled !== false || next.githubOAuthEnabled || next.classicTokenEnabled);
   if (regClosed) regClosed.hidden = next.registrationEnabled !== false;
+  if (gotoRegBtn) gotoRegBtn.disabled = next.registrationEnabled === false;
+  if (modeRegBtn) modeRegBtn.disabled = next.registrationEnabled === false;
+  if (drawerRegBtn) drawerRegBtn.disabled = next.registrationEnabled === false;
 
   const addSubmit = $('#addAccountSubmit');
   if (addSubmit) addSubmit.disabled = !next.classicTokenEnabled;
   if (app.user && !$('#appScreen')?.hidden) renderGitHubPermissionsUI();
+  updateTopbarGithubBtn();
 
   if (maint) {
     const msgEl = $('#maintenanceMsgText');
@@ -749,8 +782,8 @@ function applySystemPolicyToUI(settings) {
 
   const maintEl = $('#maintenanceScreen');
   if (maintEl && !maintEl.hidden) {
-    const restoreScreen = app.user ? app.lastActiveScreen || 'app' : 'login';
-    showScreen(restoreScreen === 'maintenance' ? 'login' : restoreScreen);
+    const restoreScreen = app.user ? app.lastActiveScreen || 'app' : 'website';
+    showScreen(restoreScreen === 'maintenance' ? 'website' : restoreScreen);
   }
 }
 
@@ -802,14 +835,24 @@ function showStatusGate(mode, customMessage = '') {
 }
 
 function showScreen(name) {
-  if (name === 'login' || name === 'setup' || name === 'app') {
+  if (name === 'website' || name === 'login' || name === 'setup' || name === 'app') {
     app.lastActiveScreen = name;
   }
   const screenMap = {
     boot: $('#bootOverlay'),
     maintenance: $('#maintenanceScreen'),
     status: $('#accountStatusScreen'),
+    website: $('#websiteScreen'),
     login: $('#loginScreen'),
+    register: $('#registerScreen'),
+    verifyPending: $('#verifyPendingScreen'),
+    verifyProcessing: $('#verifyProcessingScreen'),
+    verifySuccess: $('#verifySuccessScreen'),
+    verifyError: $('#verifyErrorScreen'),
+    forgotPassword: $('#forgotPasswordScreen'),
+    resetSent: $('#resetSentScreen'),
+    resetComplete: $('#resetCompleteScreen'),
+    sessionExpired: $('#sessionExpiredScreen'),
     setup: $('#setupScreen'),
     app: $('#appScreen'),
   };
@@ -823,6 +866,55 @@ function showScreen(name) {
     }
   }
   $('#userBox').hidden = name !== 'app' && name !== 'setup';
+  updateTopbarGithubBtn(name);
+}
+
+function updateTopbarGithubBtn(activeScreenName = '') {
+  const btn = $('#topbarGithubLoginBtn');
+  const label = $('#topbarGithubLabel');
+  const drawerAuth = $('#drawerAuthSection');
+  const drawerAcct = $('#drawerAccountSection');
+  const drawerWsBtn = $('#drawerNavWorkspaceBtn');
+  const drawerAcctName = $('#drawerAccountName');
+  const drawerAcctSub = $('#drawerAccountSub');
+
+  const screen = activeScreenName || (
+    !$('#bootOverlay')?.hidden ? 'boot'
+      : !$('#maintenanceScreen')?.hidden ? 'maintenance'
+        : !$('#appScreen')?.hidden ? 'app'
+          : !$('#setupScreen')?.hidden ? 'setup'
+            : !$('#registerScreen')?.hidden ? 'register'
+              : !$('#loginScreen')?.hidden ? 'login'
+                : !$('#websiteScreen')?.hidden ? 'website'
+                  : 'auth'
+  );
+
+  const isRealAuthed = Boolean(app.user && !app.demoMode);
+  if (drawerAuth) drawerAuth.hidden = isRealAuthed;
+  if (drawerAcct) drawerAcct.hidden = !isRealAuthed;
+  if (drawerWsBtn) drawerWsBtn.hidden = !isRealAuthed;
+  if (isRealAuthed) {
+    if (drawerAcctName) drawerAcctName.textContent = app.user?.login ? `@${app.user.login}` : (app.user?.name || 'Signed In');
+    if (drawerAcctSub) drawerAcctSub.textContent = app.firebaseUser?.email || app.userProfileMeta?.email || '';
+  }
+
+  if (!btn) return;
+  if (screen === 'boot' || screen === 'maintenance') {
+    btn.hidden = true;
+    return;
+  }
+  const hasConnectedGithub = Boolean(app.user && !app.demoMode && app.gh);
+  if (hasConnectedGithub) {
+    btn.hidden = true;
+    return;
+  }
+  const isSignedInWithoutGh = Boolean((screen === 'app' || screen === 'setup') && app.firebaseUser && !app.demoMode && !app.gh);
+  btn.hidden = false;
+  if (label) {
+    label.textContent = isSignedInWithoutGh ? 'Connect GitHub' : 'GitHub Login';
+  }
+  btn.title = isSignedInWithoutGh ? 'Connect GitHub Account' : 'Sign in with GitHub';
+  btn.setAttribute('aria-label', btn.title);
 }
 
 const VIEW_ANIM_CLASSES = ['anim-enter', 'anim-slide-forward', 'anim-slide-back', 'anim-tab-right', 'anim-tab-left', 'anim-pane'];
@@ -1385,6 +1477,13 @@ function enterDemoMode() {
   applyUrlRepoLaunchIfPending().catch(() => undefined);
 }
 
+function updateVerifyTopBanner() {
+  const banner = $('#emailVerifyTopBanner');
+  if (!banner) return;
+  const shouldShow = Boolean(!app.demoMode && app.firebaseUser && app.firebaseUser.emailVerified !== true);
+  banner.hidden = !shouldShow;
+}
+
 function enterApp() {
   if (app.systemSettings.maintenanceModeEnabled) {
     showScreen('maintenance');
@@ -1393,6 +1492,7 @@ function enterApp() {
   app.demoMode = false;
   const banner = $('#demoBanner');
   if (banner) banner.hidden = true;
+  updateVerifyTopBanner();
   $('#whoami').textContent = `@${app.user?.login || 'user'}`;
   $('#repoName').textContent = app.repo || `${app.user?.login || 'user'}/${DEFAULT_BUILD_REPO}`;
   renderGitHubPermissionsUI();
@@ -2859,7 +2959,9 @@ function parseReleaseBlobMap(bodyText) {
   }
 }
 
-function openDownloadModal({ apiUrl, blobUrl, directHref, filename }) {
+async function openDownloadModal({ apiUrl, blobUrl, directHref, filename }) {
+  const verified = await requireVerifiedEmail({ operation: `download ${filename || 'build artifact'}` });
+  if (!verified) return;
   app.activeDownload = { apiUrl, blobUrl, directHref, filename };
   const overlay = $('#downloadOverlay');
   if (!overlay) return;
@@ -3114,6 +3216,8 @@ async function openKeystoreModal(item) {
     notify(t('demoCloudNotice'));
     return;
   }
+  const verified = await requireVerifiedEmail({ operation: 'access release signing keystores' });
+  if (!verified) return;
   if (!app.gh || !app.repo || !canReadTargetRepo()) {
     notify('Authorize GitHub repository access in Settings to read saved release keystores.', true);
     showPanel('settings');
@@ -3503,6 +3607,12 @@ function renderHistoryItems(items, list, emptyEl) {
       a.className = className;
       a.href = fallbackHref;
       a.textContent = label;
+      a.addEventListener('click', (e) => {
+        if (!app.demoMode && app.firebaseUser && app.firebaseUser.emailVerified !== true) {
+          e.preventDefault();
+          requireVerifiedEmail({ operation: `download ${filename || 'release file'}` });
+        }
+      });
       return a;
     };
 
@@ -3979,7 +4089,116 @@ async function deleteSavedAccountFlow(login, btn = null) {
   }
 }
 
+function renderAccountSecurityCard() {
+  const card = $('#accountSecurityCard');
+  if (!card) return;
+  const fbUser = app.firebaseUser;
+  const profile = app.userProfileMeta || {};
+  const isDemo = Boolean(app.demoMode);
+  const displayName = isDemo
+    ? 'Demo Studio User'
+    : (fbUser?.displayName || profile.displayName || app.user?.name || app.user?.login || 'BD Tool User');
+  const email = isDemo
+    ? 'demo@bdtoolbox.local'
+    : (fbUser?.email || profile.email || (app.user?.login ? `@${app.user.login}` : '—'));
+
+  const avatarEl = $('#profileAvatarCircle');
+  if (avatarEl) {
+    avatarEl.replaceChildren();
+    const photoUrl = fbUser?.photoURL || profile.avatarUrl || app.user?.avatar_url || '';
+    if (photoUrl && /^https:\/\//i.test(photoUrl)) {
+      const img = document.createElement('img');
+      img.src = photoUrl;
+      img.alt = displayName;
+      avatarEl.appendChild(img);
+    } else {
+      const initials = String(displayName || 'BD')
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((p) => p[0]?.toUpperCase() || '')
+        .join('') || 'BD';
+      avatarEl.textContent = initials;
+    }
+  }
+
+  if ($('#profileDisplayName')) $('#profileDisplayName').textContent = displayName;
+  if ($('#profileEmailVal')) $('#profileEmailVal').textContent = email;
+
+  const editNameBtn = $('#editProfileNameBtn');
+  if (editNameBtn) editNameBtn.hidden = isDemo || !fbUser;
+
+  const verifyBadge = $('#profileVerifyBadge');
+  const emailStatusEl = $('#profileEmailStatusText');
+  const verifyBtn = $('#profileVerifyEmailBtn');
+  const refreshBtn = $('#profileRefreshVerifyBtn');
+  const isVerified = isDemo ? false : Boolean(fbUser?.emailVerified);
+  const isClassicOnly = !isDemo && !fbUser && app.authMethod === 'classic_token';
+
+  if (verifyBadge) {
+    if (isDemo) {
+      verifyBadge.textContent = 'DEMO MODE';
+      verifyBadge.className = 'status-tag warn';
+    } else if (isClassicOnly) {
+      verifyBadge.textContent = 'CLASSIC PAT';
+      verifyBadge.className = 'status-tag ok';
+    } else if (isVerified) {
+      verifyBadge.textContent = 'EMAIL VERIFIED';
+      verifyBadge.className = 'status-tag ok';
+    } else {
+      verifyBadge.textContent = 'EMAIL NOT VERIFIED';
+      verifyBadge.className = 'status-tag bad';
+    }
+  }
+  if (emailStatusEl) {
+    emailStatusEl.textContent = isDemo
+      ? 'Demo Workspace (Unauthenticated)'
+      : isClassicOnly
+        ? 'Standalone Classic Token Session'
+        : isVerified
+          ? 'Verified via Firebase Auth'
+          : 'Not Verified — Action Required';
+  }
+  if (verifyBtn) verifyBtn.hidden = isDemo || isClassicOnly || isVerified || !fbUser;
+  if (refreshBtn) refreshBtn.hidden = isDemo || isClassicOnly || !fbUser;
+
+  if ($('#profileAccountStatusVal')) {
+    const st = isDemo ? 'demo' : (app.accountStatus || 'active');
+    $('#profileAccountStatusVal').textContent = st.charAt(0).toUpperCase() + st.slice(1);
+  }
+  if ($('#profileProviderVal')) {
+    $('#profileProviderVal').textContent = isDemo
+      ? 'Demo Preview'
+      : app.authMethod === 'password'
+        ? 'Email & Password'
+        : app.authMethod === 'github_oauth'
+          ? 'GitHub OAuth'
+          : app.authMethod === 'google'
+            ? 'Google Sign-In'
+            : 'GitHub Classic Token';
+  }
+  if ($('#profileCreatedAtVal')) {
+    const createdRaw = profile.createdAt || fbUser?.metadata?.creationTime || '';
+    if (createdRaw) {
+      const dt = new Date(createdRaw);
+      $('#profileCreatedAtVal').textContent = Number.isNaN(dt.getTime()) ? '—' : dt.toLocaleDateString();
+    } else {
+      $('#profileCreatedAtVal').textContent = '—';
+    }
+  }
+
+  const hasPasswordProvider = Boolean(
+    !isDemo && fbUser && (fbUser.providerData?.some((p) => p.providerId === 'password') || app.authMethod === 'password'),
+  );
+  const pwForm = $('#changePasswordForm');
+  const oauthNote = $('#profileOAuthPasswordNote');
+  if (pwForm) pwForm.hidden = !hasPasswordProvider;
+  if (oauthNote) oauthNote.hidden = hasPasswordProvider;
+  updateVerifyTopBanner();
+}
+
 function renderSettings() {
+  renderAccountSecurityCard();
   const display = app.user
     ? (app.user.name ? `${app.user.name} (@${app.user.login})` : `@${app.user.login}`)
     : '';
@@ -3992,7 +4211,9 @@ function renderSettings() {
         ? (app.token ? 'GitHub OAuth (Memory Token)' : 'GitHub OAuth (Firebase Session)')
         : app.authMethod === 'google'
           ? 'Google Login (Firebase)'
-          : 'GitHub Classic Token (Memory)';
+          : app.authMethod === 'password'
+            ? 'Email & Password (Firebase)'
+            : 'GitHub Classic Token (Memory)';
   }
   $('#settingsRepo').textContent = app.repo ?? '';
   const visEl = $('#settingsRepoVis');
@@ -4012,19 +4233,40 @@ function renderSettings() {
   updatePwaInstallUI();
 }
 
+function clearAuthCooldownTimers() {
+  if (app.verifyCooldownTimer) {
+    clearInterval(app.verifyCooldownTimer);
+    app.verifyCooldownTimer = null;
+  }
+  if (app.resetCooldownTimer) {
+    clearInterval(app.resetCooldownTimer);
+    app.resetCooldownTimer = null;
+  }
+  if (app.verifyRedirectTimer) {
+    clearInterval(app.verifyRedirectTimer);
+    app.verifyRedirectTimer = null;
+  }
+}
+
 async function logout() {
   clearSession();
+  clearAuthCooldownTimers();
   app.memoryTokens.clear();
   app.memoryPermissions.clear();
   resetAccountWorkspaceState();
   if ($('#demoBanner')) $('#demoBanner').hidden = true;
   if ($('#oauthRepoBanner')) $('#oauthRepoBanner').hidden = true;
+  if ($('#emailVerifyTopBanner')) $('#emailVerifyTopBanner').hidden = true;
+  if ($('#verifyRequiredOverlay')) $('#verifyRequiredOverlay').hidden = true;
   Object.assign(app, {
     token: null,
     gh: null,
     tokenPermissions: emptyGitHubTokenPermissions('SIGNED_OUT'),
     authMethod: null,
     firebaseUser: null,
+    userProfileMeta: null,
+    pendingVerifyEmail: '',
+    pendingResetEmail: '',
     accountStatus: 'active',
     repo: null,
     repoIsPrivate: true,
@@ -4033,14 +4275,24 @@ async function logout() {
     demoMode: false,
   });
   await signOutFirebaseUser().catch(() => {});
-  if ($('#tokenInput')) $('#tokenInput').value = '';
-  if ($('#loginError')) $('#loginError').textContent = '';
-  if ($('#oauthError')) $('#oauthError').textContent = '';
-  if ($('#googleError')) $('#googleError').textContent = '';
+  for (const id of [
+    '#tokenInput', '#emailLoginPassword', '#drawerLoginPassword', '#regPassword', '#regConfirmPassword',
+    '#changeEmailPassword', '#secCurrentPassword', '#secNewPassword',
+  ]) {
+    const el = $(id);
+    if (el) el.value = '';
+  }
+  for (const id of [
+    '#loginError', '#oauthError', '#googleError', '#emailLoginError', '#drawerLoginError',
+    '#registerError', '#forgotError', '#changeEmailError', '#secPasswordMsg',
+  ]) {
+    const el = $(id);
+    if (el) el.textContent = '';
+  }
   if (app.systemSettings.maintenanceModeEnabled) {
     showScreen('maintenance');
   } else {
-    showScreen('login');
+    showScreen('website');
   }
 }
 
@@ -4143,7 +4395,7 @@ function initHeroPipeline() {
   if (!reduceMotion) {
     let ticks = 0;
     setInterval(() => {
-      if (paused || $('#loginScreen')?.hidden) return;
+      if (paused || $('#websiteScreen')?.hidden) return;
       ticks += 1;
       if (ticks % 4 === 0) {
         activeView = activeView === 'flow' ? 'morph' : 'flow';
@@ -4160,6 +4412,64 @@ function initHeroPipeline() {
   }
   return syncCurrent;
 }
+
+/* ============ প্রফেশনাল মেনু ড্রয়ার কন্ট্রোল ============ */
+function openMenuDrawer() {
+  const drawer = $('#siteMenuDrawer');
+  const trigger = $('#menuDrawerBtn');
+  if (!drawer) return;
+  drawer.hidden = false;
+  document.body.classList.add('drawer-open');
+  if (trigger) trigger.setAttribute('aria-expanded', 'true');
+  setTimeout(() => $('#menuDrawerCloseBtn')?.focus(), 40);
+}
+
+function closeMenuDrawer({ restoreFocus = false } = {}) {
+  const drawer = $('#siteMenuDrawer');
+  const trigger = $('#menuDrawerBtn');
+  if (!drawer || drawer.hidden) return;
+  drawer.hidden = true;
+  document.body.classList.remove('drawer-open');
+  if (trigger) {
+    trigger.setAttribute('aria-expanded', 'false');
+    if (restoreFocus) trigger.focus();
+  }
+}
+
+$('#menuDrawerBtn')?.addEventListener('click', () => openMenuDrawer());
+$('#menuDrawerCloseBtn')?.addEventListener('click', () => closeMenuDrawer({ restoreFocus: true }));
+$('#menuDrawerBackdrop')?.addEventListener('click', () => closeMenuDrawer({ restoreFocus: true }));
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('#siteMenuDrawer')?.hidden) {
+    closeMenuDrawer({ restoreFocus: true });
+  }
+});
+
+$('#drawerNavWebsiteBtn')?.addEventListener('click', () => {
+  closeMenuDrawer();
+  showScreen('website');
+});
+
+$('#drawerNavDemoBtn')?.addEventListener('click', () => {
+  closeMenuDrawer();
+  enterDemoMode();
+});
+
+$('#drawerNavWorkspaceBtn')?.addEventListener('click', () => {
+  closeMenuDrawer();
+  if (app.user && !app.demoMode) showScreen('app');
+  else showScreen('website');
+});
+
+$('#drawerOpenStudioBtn')?.addEventListener('click', () => {
+  closeMenuDrawer();
+  if (app.user && !app.demoMode) showScreen('app');
+});
+
+$('#drawerLogoutBtn')?.addEventListener('click', async () => {
+  closeMenuDrawer();
+  await logout();
+});
 
 /* ============ ইভেন্ট ============ */
 initTheme();
@@ -4190,7 +4500,7 @@ $('#pwaInstallBtn')?.addEventListener('click', async () => {
   updatePwaInstallUI();
 });
 
-$('#langSelect').addEventListener('change', (e) => {
+$('#langSelect')?.addEventListener('change', (e) => {
   if (!LANGS.includes(e.target.value)) return;
   setLang(e.target.value);
   refreshPipelineLang?.();
@@ -4225,6 +4535,158 @@ async function hydrateOAuthWorkspaceState() {
   } catch { /* keep identity-only state cleanly */ }
 }
 
+function setDiagBox(selector, msg, isOk = false) {
+  const el = $(selector);
+  if (!el) return;
+  el.textContent = msg || '';
+  el.classList.toggle('is-ok', isOk);
+  el.hidden = !msg;
+}
+
+function startButtonCooldown(btnSelector, type, seconds = 60, defaultLabel = '') {
+  const btn = $(btnSelector);
+  if (!btn) return;
+  const label = defaultLabel || btn.dataset.origLabel || btn.textContent;
+  btn.dataset.origLabel = label;
+  const until = Date.now() + seconds * 1000;
+  if (type === 'verify') {
+    app.verifyCooldownUntil = until;
+    if (app.verifyCooldownTimer) clearInterval(app.verifyCooldownTimer);
+  } else {
+    app.resetCooldownUntil = until;
+    if (app.resetCooldownTimer) clearInterval(app.resetCooldownTimer);
+  }
+
+  const tick = () => {
+    const rem = Math.ceil((until - Date.now()) / 1000);
+    if (rem <= 0) {
+      btn.disabled = false;
+      btn.textContent = label;
+      if (type === 'verify' && app.verifyCooldownTimer) {
+        clearInterval(app.verifyCooldownTimer);
+        app.verifyCooldownTimer = null;
+      } else if (type === 'reset' && app.resetCooldownTimer) {
+        clearInterval(app.resetCooldownTimer);
+        app.resetCooldownTimer = null;
+      }
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = `${label} (${rem}s)`;
+  };
+  tick();
+  const timer = setInterval(tick, 1000);
+  if (type === 'verify') app.verifyCooldownTimer = timer;
+  else app.resetCooldownTimer = timer;
+}
+
+function openVerifyPendingScreen(email, { initialDiag = '', initialOk = false } = {}) {
+  const resolvedEmail = String(email || app.firebaseUser?.email || app.pendingVerifyEmail || '').trim();
+  app.pendingVerifyEmail = resolvedEmail;
+  if ($('#verifyPendingFullEmail')) $('#verifyPendingFullEmail').textContent = resolvedEmail || 'your email';
+  if ($('#verifyPendingMaskedEmail')) $('#verifyPendingMaskedEmail').textContent = maskEmailAddress(resolvedEmail);
+  setDiagBox('#verifyPendingDiag', initialDiag, initialOk);
+  if ($('#changeEmailBox')) $('#changeEmailBox').hidden = true;
+  if ($('#changeEmailError')) $('#changeEmailError').textContent = '';
+  showScreen('verifyPending');
+}
+
+function openVerifySuccessScreen(email, onContinue = null) {
+  if ($('#verifySuccessEmail')) $('#verifySuccessEmail').textContent = email || app.firebaseUser?.email || '';
+  showScreen('verifySuccess');
+  if (app.verifyRedirectTimer) clearInterval(app.verifyRedirectTimer);
+  let secs = 4;
+  const countdownEl = $('#verifyRedirectCountdown');
+  const proceed = () => {
+    if (app.verifyRedirectTimer) {
+      clearInterval(app.verifyRedirectTimer);
+      app.verifyRedirectTimer = null;
+    }
+    if (typeof onContinue === 'function') {
+      onContinue();
+    } else if (app.user) {
+      enterApp();
+    } else {
+      boot();
+    }
+  };
+  if (countdownEl) countdownEl.textContent = `Continuing to dashboard in ${secs}s…`;
+  app.verifyRedirectTimer = setInterval(() => {
+    secs -= 1;
+    if (secs <= 0) {
+      proceed();
+      return;
+    }
+    if (countdownEl) countdownEl.textContent = `Continuing to dashboard in ${secs}s…`;
+  }, 1000);
+  const contBtn = $('#verifyContinueBtn');
+  if (contBtn) contBtn.onclick = proceed;
+}
+
+function openVerifyErrorScreen(title, message, { showResend = true } = {}) {
+  if ($('#verifyErrorTitle')) $('#verifyErrorTitle').textContent = title || 'Verification Could Not Be Completed';
+  if ($('#verifyErrorDesc')) $('#verifyErrorDesc').textContent = message || 'Please try again.';
+  if ($('#verifyErrorResendBtn')) $('#verifyErrorResendBtn').hidden = !showResend || !app.firebaseUser;
+  showScreen('verifyError');
+}
+
+async function requireVerifiedEmail({ operation = 'continue', allowDemo = false } = {}) {
+  if (app.systemSettings.maintenanceModeEnabled) {
+    showScreen('maintenance');
+    return false;
+  }
+  const hasStandalonePat = Boolean(!app.demoMode && !app.firebaseUser && app.authMethod === 'classic_token' && app.gh && app.token);
+  const sessionCheck = !app.demoMode && app.firebaseUser ? await requireVerifiedEmailSession() : null;
+
+  if (sessionCheck?.user) {
+    app.firebaseUser = sessionCheck.user;
+  }
+
+  const gate = evaluateEmailGateAccess({
+    demoMode: app.demoMode,
+    allowDemo,
+    sessionCheck,
+    hasStandaloneClassicToken: hasStandalonePat,
+    operation,
+  });
+
+  if (gate.allowed) {
+    updateVerifyTopBanner();
+    return true;
+  }
+
+  if (gate.reason === 'DEMO_BLOCKED') {
+    notify(t('demoCloudNotice'));
+    return false;
+  }
+  if (gate.reason === 'SESSION_EXPIRED') {
+    await signOutFirebaseUser().catch(() => {});
+    app.firebaseUser = null;
+    showScreen('sessionExpired');
+    return false;
+  }
+  if (gate.reason === 'EMAIL_UNVERIFIED') {
+    updateVerifyTopBanner();
+    const overlay = $('#verifyRequiredOverlay');
+    if (overlay) {
+      if ($('#verifyModalOpMeta')) $('#verifyModalOpMeta').textContent = `Blocked action: ${operation}`;
+      if ($('#verifyModalFeedback')) {
+        $('#verifyModalFeedback').textContent = '';
+        $('#verifyModalFeedback').hidden = true;
+      }
+      overlay.hidden = false;
+    } else {
+      openVerifyPendingScreen(app.firebaseUser?.email || '');
+    }
+    notify('Email verification required before completing this action.', true);
+    return false;
+  }
+
+  notify('Please sign in with a verified account to perform this action.', true);
+  showScreen('login');
+  return false;
+}
+
 function applyOAuthSyncSession(res) {
   const profile = res?.profile || {};
   const acctStatus = res?.status?.accountStatus || res?.status?.approvalStatus || 'active';
@@ -4239,9 +4701,30 @@ function applyOAuthSyncSession(res) {
     return false;
   }
 
+  const method = res.authMethod === 'google'
+    ? 'google'
+    : res.authMethod === 'password'
+      ? 'password'
+      : 'github_oauth';
+
+  const isEmailVerified = Boolean(res.firebaseUser?.emailVerified ?? res.emailVerified);
+  app.userProfileMeta = profile;
+  app.firebaseUser = res.firebaseUser || null;
+
+  // Unverified Email/Password users MUST NOT access full dashboard before verifying email
+  if (method === 'password' && !isEmailVerified) {
+    clearActiveGitHubCredentials('EMAIL_UNVERIFIED', { clearAllMemory: true });
+    app.authMethod = 'password';
+    app.accountStatus = acctStatus;
+    openVerifyPendingScreen(res.firebaseUser?.email || profile.email || '', {
+      initialDiag: res.verificationError?.message || '',
+    });
+    return false;
+  }
+
   resetAccountWorkspaceState();
   app.demoMode = false;
-  app.authMethod = res.authMethod === 'google' ? 'google' : 'github_oauth';
+  app.authMethod = method;
   app.accountStatus = acctStatus;
   app.firebaseUser = res.firebaseUser || null;
 
@@ -4271,7 +4754,11 @@ function applyOAuthSyncSession(res) {
 
   enterApp();
   hydrateOAuthWorkspaceState().catch(() => undefined);
-  notify(t('oauthSignedInNotice', { login }));
+  if (method !== 'password') {
+    notify(t('oauthSignedInNotice', { login }));
+  } else {
+    notify(`Signed in as ${app.user.name || login}`);
+  }
   return true;
 }
 
@@ -4300,8 +4787,10 @@ async function handleFirebaseSignInClick(btn, errMount, signInFn) {
       } else if (err instanceof AuthPolicyError && (err.code === 'ACCOUNT_SUSPENDED' || err.code === 'ACCOUNT_REJECTED')) {
         await signOutFirebaseUser().catch(() => {});
         showStatusGate('suspended', err.message);
-      } else if (errMount) {
-        errMount.textContent = errorText(err);
+      } else {
+        const msg = mapFirebaseAuthError(err).message;
+        if (errMount) errMount.textContent = msg;
+        if ($('#loginScreen')?.hidden) notify(msg, true);
       }
     }
   } finally {
@@ -4323,6 +4812,595 @@ $('#githubOAuthBtn')?.addEventListener('click', (e) => {
     return;
   }
   handleFirebaseSignInClick(e.currentTarget, $('#oauthError'), signInWithGitHubOAuthFirebase);
+});
+
+$('#topbarGithubLoginBtn')?.addEventListener('click', async (e) => {
+  const btn = e.currentTarget;
+  if (app.systemSettings.maintenanceModeEnabled) {
+    showScreen('maintenance');
+    return;
+  }
+  const isSignedInWithoutGh = Boolean(app.firebaseUser && !app.demoMode && !app.gh);
+  if (!app.systemSettings.githubOAuthEnabled) {
+    showScreen('login');
+    const details = $('#classicTokenDetails');
+    if (details && app.systemSettings.classicTokenEnabled) {
+      details.open = true;
+      setTimeout(() => $('#tokenInput')?.focus(), 80);
+    } else if ($('#oauthError')) {
+      $('#oauthError').textContent = 'GitHub OAuth login is currently disabled by the administrator.';
+    }
+    return;
+  }
+  if (isSignedInWithoutGh) {
+    await handleFirebaseSignInClick(btn, $('#oauthError'), () => reauthorizeGitHubOAuthFirebase('identity'));
+    return;
+  }
+  await handleFirebaseSignInClick(btn, $('#oauthError'), signInWithGitHubOAuthFirebase);
+});
+
+/* ---- Email & Password Auth Flows (Screens A–K) ---- */
+function wirePasswordToggle(btnSel, inputSel) {
+  $(btnSel)?.addEventListener('click', () => {
+    const inp = $(inputSel);
+    const btn = $(btnSel);
+    if (!inp || !btn) return;
+    const show = inp.type === 'password';
+    inp.type = show ? 'text' : 'password';
+    btn.textContent = show ? 'Hide' : 'Show';
+  });
+}
+wirePasswordToggle('#emailLoginVisBtn', '#emailLoginPassword');
+wirePasswordToggle('#drawerLoginVisBtn', '#drawerLoginPassword');
+wirePasswordToggle('#regPasswordVisBtn', '#regPassword');
+wirePasswordToggle('#regConfirmVisBtn', '#regConfirmPassword');
+
+function updateRegPasswordMeter() {
+  const val = $('#regPassword')?.value || '';
+  const st = evaluatePasswordStrength(val);
+  const bars = $('#regPwBars');
+  const label = $('#regPwLabel');
+  if (bars) bars.dataset.level = st.level;
+  if (label) {
+    label.textContent = st.label;
+    label.className = `pw-meter-label ${st.level !== 'empty' ? `is-${st.level}` : ''}`;
+  }
+  $('#regPwChkLen')?.classList.toggle('is-met', st.checks.length);
+  $('#regPwChkUpper')?.classList.toggle('is-met', st.checks.upper);
+  $('#regPwChkLower')?.classList.toggle('is-met', st.checks.lower);
+  $('#regPwChkNum')?.classList.toggle('is-met', st.checks.number);
+  $('#regPwChkSpec')?.classList.toggle('is-met', st.checks.special);
+  return st;
+}
+$('#regPassword')?.addEventListener('input', updateRegPasswordMeter);
+
+function openRegisterScreenFromSwitcher() {
+  closeMenuDrawer();
+  if (app.systemSettings.registrationEnabled === false) {
+    showStatusGate('reg_closed');
+    return;
+  }
+  if ($('#registerError')) $('#registerError').textContent = '';
+  updateRegPasswordMeter();
+  showScreen('register');
+  setTimeout(() => $('#regFullName')?.focus(), 60);
+}
+
+function openLoginScreenFromSwitcher() {
+  closeMenuDrawer();
+  if ($('#registerError')) $('#registerError').textContent = '';
+  showScreen('login');
+  setTimeout(() => $('#emailLoginEmail')?.focus(), 60);
+}
+
+$('#loginBackHomeBtn')?.addEventListener('click', () => showScreen('website'));
+$('#regBackHomeBtn')?.addEventListener('click', () => showScreen('website'));
+
+$('#gotoRegisterBtn')?.addEventListener('click', openRegisterScreenFromSwitcher);
+$('#loginModeRegBtn')?.addEventListener('click', openRegisterScreenFromSwitcher);
+$('#drawerRegisterBtn')?.addEventListener('click', openRegisterScreenFromSwitcher);
+$('#loginModeSignInBtn')?.addEventListener('click', () => $('#emailLoginEmail')?.focus());
+
+$('#regToLoginBtn')?.addEventListener('click', openLoginScreenFromSwitcher);
+$('#regModeSignInBtn')?.addEventListener('click', openLoginScreenFromSwitcher);
+$('#drawerLoginBtn')?.addEventListener('click', openLoginScreenFromSwitcher);
+$('#regModeRegBtn')?.addEventListener('click', () => $('#regFullName')?.focus());
+
+function openForgotFromLogin(prefillEmail = '') {
+  closeMenuDrawer();
+  const prefill = String(prefillEmail || '').trim();
+  if (prefill && $('#forgotEmailInput')) $('#forgotEmailInput').value = prefill;
+  if ($('#forgotError')) $('#forgotError').textContent = '';
+  showScreen('forgotPassword');
+  setTimeout(() => $('#forgotEmailInput')?.focus(), 60);
+}
+
+$('#gotoForgotPasswordBtn')?.addEventListener('click', () => {
+  openForgotFromLogin($('#emailLoginEmail')?.value || '');
+});
+$('#drawerForgotBtn')?.addEventListener('click', () => {
+  openForgotFromLogin($('#drawerLoginEmail')?.value || '');
+});
+
+$('#forgotToLoginBtn')?.addEventListener('click', () => showScreen('login'));
+$('#resetSentToLoginBtn')?.addEventListener('click', () => showScreen('login'));
+$('#resetCompleteToLoginBtn')?.addEventListener('click', () => showScreen('login'));
+$('#sessionExpiredLoginBtn')?.addEventListener('click', () => showScreen('login'));
+$('#verifyErrorLoginBtn')?.addEventListener('click', () => logout());
+$('#verifyErrorResendBtn')?.addEventListener('click', () => {
+  if (app.firebaseUser) openVerifyPendingScreen(app.firebaseUser.email || '');
+  else showScreen('login');
+});
+$('#verifyBackToLoginBtn')?.addEventListener('click', () => logout());
+
+async function submitEmailLoginAttempt({ emailInput, passwordInput, rememberMe = true, errEl, submitBtn, onSuccess }) {
+  if (app.systemSettings.maintenanceModeEnabled) {
+    closeMenuDrawer();
+    showScreen('maintenance');
+    return;
+  }
+  if (errEl) errEl.textContent = '';
+  const email = (emailInput?.value || '').trim();
+  const password = passwordInput?.value || '';
+
+  const emailChk = validateEmailFormat(email);
+  if (!emailChk.valid) {
+    if (errEl) errEl.textContent = emailChk.message;
+    return;
+  }
+  if (!password) {
+    if (errEl) errEl.textContent = 'Please enter your password.';
+    return;
+  }
+
+  setBusy(submitBtn, true, 'Signing in…');
+  try {
+    const res = await signInWithEmailPasswordFirebase({ email: emailChk.email, password, rememberMe });
+    if (passwordInput) passwordInput.value = '';
+    onSuccess?.();
+    applyOAuthSyncSession(res);
+  } catch (err) {
+    clearActiveGitHubCredentials('EMAIL_LOGIN_FAILED', { clearAllMemory: true });
+    if (err instanceof AuthPolicyError && err.code === 'ADMIN_PORTAL_ONLY') {
+      await signOutFirebaseUser().catch(() => {});
+      closeMenuDrawer();
+      showStatusGate('admin_only', err.message);
+    } else if (err instanceof AuthPolicyError && (err.code === 'ACCOUNT_SUSPENDED' || err.code === 'ACCOUNT_REJECTED')) {
+      await signOutFirebaseUser().catch(() => {});
+      closeMenuDrawer();
+      showStatusGate('suspended', err.message);
+    } else if (err instanceof AuthPolicyError && err.code === 'REGISTRATION_DISABLED') {
+      await signOutFirebaseUser().catch(() => {});
+      closeMenuDrawer();
+      showStatusGate('reg_closed', err.message);
+    } else if (errEl) {
+      errEl.textContent = mapFirebaseAuthError(err, 'login').message;
+    }
+  } finally {
+    setBusy(submitBtn, false);
+  }
+}
+
+$('#emailLoginForm')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  await submitEmailLoginAttempt({
+    emailInput: $('#emailLoginEmail'),
+    passwordInput: $('#emailLoginPassword'),
+    rememberMe: Boolean($('#emailLoginRemember')?.checked),
+    errEl: $('#emailLoginError'),
+    submitBtn: $('#emailLoginSubmitBtn'),
+  });
+});
+
+$('#drawerLoginForm')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  await submitEmailLoginAttempt({
+    emailInput: $('#drawerLoginEmail'),
+    passwordInput: $('#drawerLoginPassword'),
+    rememberMe: true,
+    errEl: $('#drawerLoginError'),
+    submitBtn: $('#drawerLoginSubmitBtn'),
+    onSuccess: () => closeMenuDrawer(),
+  });
+});
+
+$('#registerForm')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (app.systemSettings.maintenanceModeEnabled) {
+    showScreen('maintenance');
+    return;
+  }
+  const errEl = $('#registerError');
+  if (errEl) errEl.textContent = '';
+
+  const fullName = ($('#regFullName')?.value || '').trim();
+  const email = ($('#regEmail')?.value || '').trim();
+  const password = $('#regPassword')?.value || '';
+  const confirmPassword = $('#regConfirmPassword')?.value || '';
+  const acceptedTerms = Boolean($('#regTermsCheck')?.checked);
+
+  if (fullName.length < 2) {
+    if (errEl) errEl.textContent = 'Please enter your full name (at least 2 characters).';
+    return;
+  }
+  const emailChk = validateEmailFormat(email);
+  if (!emailChk.valid) {
+    if (errEl) errEl.textContent = emailChk.message;
+    return;
+  }
+  const pwCheck = evaluatePasswordStrength(password);
+  if (!pwCheck.valid) {
+    if (errEl) errEl.textContent = 'Password must be at least 8 characters with uppercase, lowercase, and a number.';
+    return;
+  }
+  if (password !== confirmPassword) {
+    if (errEl) errEl.textContent = 'Password confirmation does not match.';
+    return;
+  }
+  if (!acceptedTerms) {
+    if (errEl) errEl.textContent = 'Please confirm the terms checkbox to create an account.';
+    return;
+  }
+
+  const btn = $('#regSubmitBtn');
+  setBusy(btn, true, 'Creating account…');
+  try {
+    const res = await registerWithEmailPasswordFirebase({
+      fullName,
+      email: emailChk.email,
+      password,
+      rememberMe: true,
+    });
+    if ($('#regPassword')) $('#regPassword').value = '';
+    if ($('#regConfirmPassword')) $('#regConfirmPassword').value = '';
+    app.firebaseUser = res.firebaseUser || null;
+    app.userProfileMeta = res.profile || null;
+
+    if (res.status?.accountStatus === 'pending') {
+      showStatusGate('pending');
+      return;
+    }
+    if (res.emailVerified) {
+      openVerifySuccessScreen(emailChk.email, () => applyOAuthSyncSession(res));
+      return;
+    }
+    if (res.verificationEmailSent) {
+      startButtonCooldown('#verifyResendBtn', 'verify', 60, 'Resend Verification Email');
+      openVerifyPendingScreen(emailChk.email, {
+        initialDiag: 'Verification email sent! Check your Inbox and Spam folder.',
+        initialOk: true,
+      });
+    } else {
+      openVerifyPendingScreen(emailChk.email, {
+        initialDiag: `Account created, but verification email could not be sent yet: ${res.verificationError?.message || 'Try clicking Resend below.'}`,
+        initialOk: false,
+      });
+    }
+  } catch (err) {
+    if (err instanceof AuthPolicyError && err.code === 'REGISTRATION_DISABLED') {
+      showStatusGate('reg_closed', err.message);
+    } else if (errEl) {
+      errEl.textContent = mapFirebaseAuthError(err, 'register').message;
+    }
+  } finally {
+    setBusy(btn, false);
+  }
+});
+
+async function handleVerifyStatusRefresh({ diagSelector = '#verifyPendingDiag', onVerified = null } = {}) {
+  setDiagBox(diagSelector, '');
+  showScreen('verifyProcessing');
+  try {
+    const res = await refreshEmailVerificationStatusFirebase();
+    if (!res.signedIn) {
+      openVerifyErrorScreen(
+        'Session Signed Out',
+        'No active account session was found. Sign in with your email and password to check verification status.',
+        { showResend: false },
+      );
+      return false;
+    }
+    app.firebaseUser = res.user;
+    if (res.emailVerified) {
+      if (typeof onVerified === 'function') {
+        onVerified(res);
+      } else {
+        const synced = await syncFirebaseSessionIfSignedIn();
+        openVerifySuccessScreen(res.email, () => {
+          if (synced && !synced.error && !synced.sessionExpired) applyOAuthSyncSession(synced);
+          else boot();
+        });
+      }
+      return true;
+    }
+    openVerifyPendingScreen(res.email, {
+      initialDiag: 'Email is not verified yet. Open the Firebase verification link in your inbox, then tap Refresh again.',
+      initialOk: false,
+    });
+    return false;
+  } catch (err) {
+    const mapped = mapFirebaseAuthError(err, 'verification_check');
+    if (mapped.category === 'session_expired') {
+      showScreen('sessionExpired');
+    } else {
+      openVerifyErrorScreen('Verification Check Failed', mapped.message, { showResend: Boolean(app.firebaseUser) });
+    }
+    return false;
+  }
+}
+
+$('#verifyRefreshStatusBtn')?.addEventListener('click', () => {
+  handleVerifyStatusRefresh();
+});
+
+$('#verifyResendBtn')?.addEventListener('click', async () => {
+  if (app.verifyCooldownUntil > Date.now()) return;
+  const btn = $('#verifyResendBtn');
+  setDiagBox('#verifyPendingDiag', '');
+  setBusy(btn, true, 'Sending…');
+  try {
+    const res = await resendVerificationEmailFirebase();
+    if (res.alreadyVerified) {
+      const synced = await syncFirebaseSessionIfSignedIn();
+      openVerifySuccessScreen(res.email, () => {
+        if (synced && !synced.error) applyOAuthSyncSession(synced);
+        else boot();
+      });
+      return;
+    }
+    setDiagBox('#verifyPendingDiag', `Verification email sent to ${res.email || 'your inbox'}.`, true);
+    startButtonCooldown('#verifyResendBtn', 'verify', 60, 'Resend Verification Email');
+  } catch (err) {
+    const mapped = mapFirebaseAuthError(err, 'verification_send');
+    setDiagBox('#verifyPendingDiag', mapped.message, false);
+  } finally {
+    if (app.verifyCooldownUntil <= Date.now()) setBusy(btn, false);
+    else btn.classList.remove('is-busy');
+  }
+});
+
+$('#toggleChangeEmailBtn')?.addEventListener('click', () => {
+  const box = $('#changeEmailBox');
+  if (!box) return;
+  box.hidden = !box.hidden;
+  if (!box.hidden) setTimeout(() => $('#changeEmailNewInput')?.focus(), 50);
+});
+
+$('#changeEmailBox')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const errEl = $('#changeEmailError');
+  if (errEl) errEl.textContent = '';
+  const newEmail = ($('#changeEmailNewInput')?.value || '').trim();
+  const currentPassword = $('#changeEmailPassword')?.value || '';
+  const emailChk = validateEmailFormat(newEmail);
+  if (!emailChk.valid) {
+    if (errEl) errEl.textContent = emailChk.message;
+    return;
+  }
+  const btn = $('#changeEmailSubmitBtn');
+  setBusy(btn, true, 'Updating…');
+  try {
+    const res = await changeAccountEmailFirebase({ currentPassword, newEmail: emailChk.email });
+    if ($('#changeEmailPassword')) $('#changeEmailPassword').value = '';
+    $('#changeEmailBox').hidden = true;
+    app.pendingVerifyEmail = res.pendingEmail;
+    if ($('#verifyPendingFullEmail')) $('#verifyPendingFullEmail').textContent = res.pendingEmail;
+    if ($('#verifyPendingMaskedEmail')) $('#verifyPendingMaskedEmail').textContent = maskEmailAddress(res.pendingEmail);
+    setDiagBox('#verifyPendingDiag', `Verification sent to ${res.pendingEmail}. Confirm the link there to complete the email update.`, true);
+  } catch (err) {
+    if (errEl) errEl.textContent = mapFirebaseAuthError(err, 'reauth').message;
+  } finally {
+    setBusy(btn, false);
+  }
+});
+
+$('#forgotPasswordForm')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const errEl = $('#forgotError');
+  if (errEl) errEl.textContent = '';
+  const email = ($('#forgotEmailInput')?.value || '').trim();
+  const emailChk = validateEmailFormat(email);
+  if (!emailChk.valid) {
+    if (errEl) errEl.textContent = emailChk.message;
+    return;
+  }
+  const btn = $('#forgotSubmitBtn');
+  setBusy(btn, true, 'Sending…');
+  try {
+    await sendPasswordResetFirebase(emailChk.email);
+    app.pendingResetEmail = emailChk.email;
+    if ($('#resetSentMaskedEmail')) $('#resetSentMaskedEmail').textContent = maskEmailAddress(emailChk.email);
+    setDiagBox('#resetSentDiag', '');
+    showScreen('resetSent');
+    startButtonCooldown('#resetResendBtn', 'reset', 60, 'Resend Reset Link');
+  } catch (err) {
+    if (errEl) errEl.textContent = mapFirebaseAuthError(err, 'reset').message;
+  } finally {
+    setBusy(btn, false);
+  }
+});
+
+$('#resetResendBtn')?.addEventListener('click', async () => {
+  if (app.resetCooldownUntil > Date.now() || !app.pendingResetEmail) return;
+  const btn = $('#resetResendBtn');
+  setDiagBox('#resetSentDiag', '');
+  setBusy(btn, true, 'Sending…');
+  try {
+    await sendPasswordResetFirebase(app.pendingResetEmail);
+    setDiagBox('#resetSentDiag', 'Password reset email re-sent. Please check your inbox and spam folder.', true);
+    startButtonCooldown('#resetResendBtn', 'reset', 60, 'Resend Reset Link');
+  } catch (err) {
+    setDiagBox('#resetSentDiag', mapFirebaseAuthError(err, 'reset').message, false);
+  } finally {
+    if (app.resetCooldownUntil <= Date.now()) setBusy(btn, false);
+    else btn.classList.remove('is-busy');
+  }
+});
+
+/* ---- Top Banner, Verification Modal & Settings Profile Security Actions (Screen J) ---- */
+$('#topBannerVerifyBtn')?.addEventListener('click', () => {
+  openVerifyPendingScreen(app.firebaseUser?.email || '');
+});
+$('#topBannerRefreshBtn')?.addEventListener('click', async (e) => {
+  const btn = e.currentTarget;
+  setBusy(btn, true);
+  try {
+    const res = await refreshEmailVerificationStatusFirebase();
+    app.firebaseUser = res.user;
+    updateVerifyTopBanner();
+    renderAccountSecurityCard();
+    if (res.emailVerified) notify('Email verified successfully!');
+    else notify('Email is not verified yet. Open the link sent to your inbox.', true);
+  } catch (err) {
+    notify(mapFirebaseAuthError(err).message, true);
+  } finally {
+    setBusy(btn, false);
+  }
+});
+
+$('#verifyModalCloseBtn')?.addEventListener('click', () => {
+  if ($('#verifyRequiredOverlay')) $('#verifyRequiredOverlay').hidden = true;
+});
+$('#verifyRequiredOverlay')?.addEventListener('click', (e) => {
+  if (e.target === e.currentTarget) $('#verifyRequiredOverlay').hidden = true;
+});
+$('#verifyModalVerifyBtn')?.addEventListener('click', () => {
+  if ($('#verifyRequiredOverlay')) $('#verifyRequiredOverlay').hidden = true;
+  openVerifyPendingScreen(app.firebaseUser?.email || '');
+});
+$('#verifyModalResendBtn')?.addEventListener('click', async (e) => {
+  const btn = e.currentTarget;
+  const fb = $('#verifyModalFeedback');
+  setBusy(btn, true, 'Sending…');
+  try {
+    const res = await resendVerificationEmailFirebase();
+    if (fb) {
+      fb.textContent = res.alreadyVerified ? 'Your email is already verified!' : `Verification link sent to ${res.email}.`;
+      fb.hidden = false;
+    }
+    if (res.alreadyVerified) {
+      updateVerifyTopBanner();
+      renderAccountSecurityCard();
+      if ($('#verifyRequiredOverlay')) $('#verifyRequiredOverlay').hidden = true;
+    }
+  } catch (err) {
+    if (fb) {
+      fb.textContent = mapFirebaseAuthError(err).message;
+      fb.hidden = false;
+    }
+  } finally {
+    setBusy(btn, false);
+  }
+});
+$('#verifyModalRefreshBtn')?.addEventListener('click', async (e) => {
+  const btn = e.currentTarget;
+  const fb = $('#verifyModalFeedback');
+  setBusy(btn, true, 'Checking…');
+  try {
+    const res = await refreshEmailVerificationStatusFirebase();
+    app.firebaseUser = res.user;
+    updateVerifyTopBanner();
+    renderAccountSecurityCard();
+    if (res.emailVerified) {
+      if ($('#verifyRequiredOverlay')) $('#verifyRequiredOverlay').hidden = true;
+      notify('Email verified! You can retry your action now.');
+    } else if (fb) {
+      fb.textContent = 'Still unverified. Click the link in your email inbox first.';
+      fb.hidden = false;
+    }
+  } catch (err) {
+    if (fb) {
+      fb.textContent = mapFirebaseAuthError(err).message;
+      fb.hidden = false;
+    }
+  } finally {
+    setBusy(btn, false);
+  }
+});
+
+$('#editProfileNameBtn')?.addEventListener('click', () => {
+  const form = $('#editProfileNameForm');
+  const inp = $('#editProfileNameInput');
+  if (!form || !inp) return;
+  inp.value = $('#profileDisplayName')?.textContent || '';
+  form.hidden = false;
+  inp.focus();
+});
+$('#cancelProfileNameBtn')?.addEventListener('click', () => {
+  if ($('#editProfileNameForm')) $('#editProfileNameForm').hidden = true;
+});
+$('#editProfileNameForm')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const nextName = ($('#editProfileNameInput')?.value || '').trim();
+  const btn = $('#saveProfileNameBtn');
+  setBusy(btn, true, 'Saving…');
+  try {
+    const res = await updateDisplayNameFirebase(nextName);
+    if (app.userProfileMeta) app.userProfileMeta.displayName = res.displayName;
+    if (app.user) app.user.name = res.displayName;
+    $('#editProfileNameForm').hidden = true;
+    renderSettings();
+    notify('Display name updated.');
+  } catch (err) {
+    notify(mapFirebaseAuthError(err).message, true);
+  } finally {
+    setBusy(btn, false);
+  }
+});
+
+$('#profileVerifyEmailBtn')?.addEventListener('click', () => {
+  openVerifyPendingScreen(app.firebaseUser?.email || '');
+});
+$('#profileRefreshVerifyBtn')?.addEventListener('click', async (e) => {
+  const btn = e.currentTarget;
+  setBusy(btn, true, 'Checking…');
+  try {
+    const res = await refreshEmailVerificationStatusFirebase();
+    app.firebaseUser = res.user;
+    renderAccountSecurityCard();
+    notify(res.emailVerified ? 'Email verified!' : 'Still pending email verification.', !res.emailVerified);
+  } catch (err) {
+    notify(mapFirebaseAuthError(err).message, true);
+  } finally {
+    setBusy(btn, false);
+  }
+});
+$('#profileSignOutBtn')?.addEventListener('click', () => logout());
+
+$('#changePasswordForm')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const msgEl = $('#secPasswordMsg');
+  if (msgEl) msgEl.textContent = '';
+  const currentPassword = $('#secCurrentPassword')?.value || '';
+  const newPassword = $('#secNewPassword')?.value || '';
+  const btn = $('#secChangePasswordBtn');
+  setBusy(btn, true, 'Updating…');
+  try {
+    await changePasswordWithReauthFirebase({ currentPassword, newPassword });
+    if ($('#secCurrentPassword')) $('#secCurrentPassword').value = '';
+    if ($('#secNewPassword')) $('#secNewPassword').value = '';
+    if (msgEl) msgEl.textContent = 'Password updated securely.';
+    notify('Password updated.');
+  } catch (err) {
+    if (msgEl) msgEl.textContent = mapFirebaseAuthError(err, 'reauth').message;
+  } finally {
+    setBusy(btn, false);
+  }
+});
+
+$('#profileResetPasswordBtn')?.addEventListener('click', async (e) => {
+  const email = app.firebaseUser?.email;
+  if (!email) return;
+  const btn = e.currentTarget;
+  setBusy(btn, true, 'Sending…');
+  try {
+    await sendPasswordResetFirebase(email);
+    notify(`Password reset email sent to ${maskEmailAddress(email)}.`);
+  } catch (err) {
+    notify(mapFirebaseAuthError(err, 'reset').message, true);
+  } finally {
+    setBusy(btn, false);
+  }
 });
 
 $('#loginForm').addEventListener('submit', async (e) => {
@@ -4481,15 +5559,24 @@ $('#toggleRepoVisBtn')?.addEventListener('click', async (e) => {
 });
 
 $('#demoModeBtn')?.addEventListener('click', () => enterDemoMode());
-$('#demoConnectBtn')?.addEventListener('click', () => {
-  logout();
+$('#demoConnectBtn')?.addEventListener('click', async () => {
+  await logout();
+  showScreen('login');
+  const details = $('#classicTokenDetails');
+  if (details) details.open = true;
   setTimeout(() => $('#tokenInput')?.focus(), 100);
 });
 
 $('#setupBtn').addEventListener('click', (e) => runSetup(e.currentTarget));
 $('#setupCancel').addEventListener('click', () => logout());
 
-$('#brandReload')?.addEventListener('click', () => window.location.reload());
+$('#brandReload')?.addEventListener('click', () => {
+  if (!app.user) {
+    showScreen('website');
+    return;
+  }
+  window.location.reload();
+});
 $$('.tab[data-panel]').forEach((tab) => tab.addEventListener('click', () => showPanel(tab.dataset.panel)));
 $('#logoutBtn').addEventListener('click', () => logout());
 $('#forgetBtn').addEventListener('click', async () => {
@@ -4750,6 +5837,9 @@ $('#buildForm').addEventListener('submit', async (e) => {
     notify(t('demoCloudNotice'));
     return;
   }
+  if (!(await requireVerifiedEmail({ operation: 'start Android APK/AAB build' }))) {
+    return;
+  }
   if (!app.gh || !app.token) {
     notify('GitHub access token required to run cloud builds. Authorize GitHub OAuth or add a Classic Token in Settings.', true);
     showPanel('settings');
@@ -4899,6 +5989,9 @@ $('#dlAppAdsBtn')?.addEventListener('click', () => {
 
 $('#exportStudioZipBtn')?.addEventListener('click', async (e) => {
   const btn = e.currentTarget;
+  if (!(await requireVerifiedEmail({ operation: 'export Android Studio .zip', allowDemo: true }))) {
+    return;
+  }
   setBusy(btn, true);
   try {
     const draft = snapshotFormAsDraft(app.activeProject);
@@ -4967,7 +6060,10 @@ $('#exportStudioZipBtn')?.addEventListener('click', async (e) => {
   }
 });
 
-$('#exportProjectJsonBtn')?.addEventListener('click', () => {
+$('#exportProjectJsonBtn')?.addEventListener('click', async () => {
+  if (!(await requireVerifiedEmail({ operation: 'export project config backup', allowDemo: true }))) {
+    return;
+  }
   const draft = snapshotFormAsDraft(app.activeProject);
   const clean = {
     ...draft,
@@ -5001,6 +6097,7 @@ $('#copyBadgeHtmlBtn')?.addEventListener('click', async () => {
 
 $('#createPublicRepoBtn')?.addEventListener('click', async (e) => {
   if (app.demoMode || !app.gh || !app.user) return notify(t('demoCloudNotice'), true);
+  if (!(await requireVerifiedEmail({ operation: 'create a GitHub repository' }))) return;
   const nameRaw = ($('#pubRepoNameInput')?.value || '').trim();
   const repoSlug = makeProjectSlug(nameRaw || 'my-android-app');
   if (!nameRaw || !/^[A-Za-z0-9._-]{1,80}$/.test(repoSlug)) {
@@ -5335,7 +6432,21 @@ async function boot() {
 
   try {
     await waitForInitialAuthReady();
+    const params = new URLSearchParams(window.location.search || '');
+    const authParam = (params.get('auth') || '').toLowerCase();
+    const isVerifyRoute = authParam === 'verify-email' || /\/verify-email\/?$/i.test(window.location.pathname || '');
+
+    if (isVerifyRoute) {
+      await handleVerifyStatusRefresh();
+      return;
+    }
+
     const sessionSync = await syncFirebaseSessionIfSignedIn();
+    if (sessionSync?.sessionExpired) {
+      clearActiveGitHubCredentials('SESSION_EXPIRED', { clearAllMemory: true });
+      showScreen('sessionExpired');
+      return;
+    }
     if (sessionSync?.error) {
       const err = sessionSync.error;
       clearActiveGitHubCredentials('SESSION_SYNC_FAILED', { clearAllMemory: true });
@@ -5349,7 +6460,10 @@ async function boot() {
         showStatusGate('suspended', err.message);
         return;
       }
-    } else if ((sessionSync?.authMethod === 'github_oauth' || sessionSync?.authMethod === 'google') && (sessionSync?.profile || sessionSync?.uid)) {
+    } else if (
+      (sessionSync?.authMethod === 'github_oauth' || sessionSync?.authMethod === 'google' || sessionSync?.authMethod === 'password') &&
+      (sessionSync?.profile || sessionSync?.uid)
+    ) {
       if (applyOAuthSyncSession(sessionSync)) return;
       return;
     }
@@ -5360,7 +6474,19 @@ async function boot() {
   if (redirectErrMsg && $('#oauthError')) {
     $('#oauthError').textContent = redirectErrMsg;
   }
-  showScreen('login');
+  const sp = new URLSearchParams(window.location.search || '');
+  const authMode = (sp.get('auth') || '').toLowerCase();
+  if (authMode === 'register' && app.systemSettings.registrationEnabled !== false) {
+    showScreen('register');
+  } else if (authMode === 'login') {
+    showScreen('login');
+  } else if (authMode === 'forgot') {
+    showScreen('forgotPassword');
+  } else if (authMode === 'reset-complete' || sp.get('mode') === 'resetPassword') {
+    showScreen('resetComplete');
+  } else {
+    showScreen(redirectErrMsg ? 'login' : 'website');
+  }
 }
 
 boot();

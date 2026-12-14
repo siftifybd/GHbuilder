@@ -4,11 +4,11 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="color-scheme" content="light dark" />
-  <meta name="theme-color" content="#1d4ed8" />
+  <meta name="theme-color" content="#6d28d9" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="referrer" content="no-referrer" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com https://www.googletagmanager.com https://apis.google.com https://www.google.com; style-src 'self'; img-src 'self' data: blob: https://avatars.githubusercontent.com https://lh3.googleusercontent.com https://www.google-analytics.com; frame-src blob: https://golden-ripsaw-449503-c9.firebaseapp.com https://accounts.google.com https://github.com; connect-src 'self' https://api.github.com https://*.githubusercontent.com https://*.blob.core.windows.net https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebasedatabase.app wss://*.firebasedatabase.app https://golden-ripsaw-449503-c9.firebaseapp.com https://accounts.google.com https://www.google-analytics.com https://*.google-analytics.com https://analytics.google.com https://*.analytics.google.com; object-src 'none'; base-uri 'none'; form-action 'none'" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com https://www.googletagmanager.com https://apis.google.com https://www.google.com https://*.firebaseio.com https://*.firebasedatabase.app; style-src 'self'; img-src 'self' data: blob: https://avatars.githubusercontent.com https://lh3.googleusercontent.com https://www.google-analytics.com; frame-src blob: https://golden-ripsaw-449503-c9.firebaseapp.com https://accounts.google.com https://github.com https://*.firebaseio.com https://*.firebasedatabase.app; connect-src 'self' https://api.github.com https://*.githubusercontent.com https://*.blob.core.windows.net https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebasedatabase.app wss://*.firebasedatabase.app https://golden-ripsaw-449503-c9.firebaseapp.com https://accounts.google.com https://www.google-analytics.com https://*.google-analytics.com https://analytics.google.com https://*.analytics.google.com; object-src 'none'; base-uri 'none'; form-action 'none'" />
 
   <title>BD Tool — Android App Builder</title>
   <meta name="description" content="BD Tool (BDTOOL) — Create, design, preview, and build signed Android APKs &amp; Play Store AAB bundles from any website URL, HTML, ZIP archive, or GitHub repository. Developed by MD APON." />
@@ -77,8 +77,8 @@
   }
   </script>
 
-  <link rel="stylesheet" href="css/styles.css?v=17" />
-  <script type="module" src="js/app.js?v=17"></script>
+  <link rel="stylesheet" href="css/styles.css?v=22" />
+  <script type="module" src="js/app.js?v=22"></script>
 </head>
 <body>
   <a class="skip-link" href="#main" data-i18n="skipLink">Skip to content</a>
@@ -99,29 +99,12 @@
       </button>
 
       <div class="user-area">
-        <button id="themeToggle" class="btn btn-ghost btn-icon" type="button" title="Toggle theme" aria-label="Toggle theme">
-          <svg class="ico-sun" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="4"/>
-            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
-          </svg>
-          <svg class="ico-moon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
-          </svg>
-        </button>
-
-        <a class="btn btn-ghost btn-sm src-link" href="https://github.com/siftifybd/GHbuilder" target="_blank" rel="noopener noreferrer" title="GitHub Source Code" aria-label="GitHub source code">
+        <button id="topbarGithubLoginBtn" class="btn btn-outline btn-sm topbar-gh-btn" type="button" title="Sign in with GitHub" aria-label="Sign in with GitHub">
           <svg class="gh-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="currentColor">
             <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/>
           </svg>
-          <span class="src-label" data-i18n="sourceCodeBtn">Source</span>
-        </a>
-
-        <label class="lang-picker">
-          <span class="sr-only" data-i18n="langLabel">Language</span>
-          <select id="langSelect" aria-label="Language">
-            <option value="en">English</option>
-          </select>
-        </label>
+          <span id="topbarGithubLabel" class="topbar-gh-label">GitHub Login</span>
+        </button>
 
         <div id="userBox" class="user-box" hidden>
           <span class="user-chip" id="whoami"></span>
@@ -134,9 +117,113 @@
             <span data-i18n="logout">Log out</span>
           </button>
         </div>
+
+        <button id="menuDrawerBtn" class="btn btn-ghost btn-icon menu-trigger-btn" type="button" aria-label="Open menu" aria-controls="siteMenuDrawer" aria-expanded="false">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 6h16"/>
+            <path d="M4 12h16"/>
+            <path d="M4 18h16"/>
+          </svg>
+        </button>
       </div>
     </div>
   </header>
+
+  <!-- প্রফেশনাল ওয়েবসাইট মেনু ড্রয়ার (Navigation + Login/Register + Quick Login Box + Language) -->
+  <div id="siteMenuDrawer" class="menu-drawer-overlay" role="dialog" aria-modal="true" aria-labelledby="menuDrawerTitle" hidden>
+    <div id="menuDrawerBackdrop" class="menu-drawer-backdrop" aria-hidden="true"></div>
+    <aside id="siteMenuPanel" class="menu-drawer-panel">
+      <div class="menu-drawer-head">
+        <div class="menu-drawer-brand-wrap">
+          <svg class="brand-mark" viewBox="0 0 64 64" width="24" height="24" fill="none" aria-hidden="true">
+            <rect width="64" height="64" rx="15" fill="currentColor" opacity="0.14"/>
+            <path d="M21 15H15.5A2.5 2.5 0 0 0 13 17.5V46.5A2.5 2.5 0 0 0 15.5 49H21" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M43 15H48.5A2.5 2.5 0 0 1 51 17.5V46.5A2.5 2.5 0 0 1 48.5 49H43" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M25.5 24.5L32 18L38.5 24.5" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M21.5 27H27.2C29.8 27 31.4 28.3 31.4 30.4C31.4 31.8 30.6 32.9 29.3 33.4C30.9 33.9 31.9 35.2 31.9 37C31.9 39.4 30 41 27 41H21.5V27ZM24.9 32.5H26.9C28 32.5 28.6 31.9 28.6 31C28.6 30.1 28 29.6 26.9 29.6H24.9V32.5ZM24.9 38.3H27C28.2 38.3 28.9 37.7 28.9 36.6C28.9 35.6 28.2 35 27 35H24.9V38.3Z" fill="currentColor"/>
+            <path d="M33.8 30.5H37.8C41.4 30.5 43.6 32.7 43.6 36.2C43.6 39.8 41.4 42 37.8 42H33.8V30.5ZM37.1 39.2H37.7C39.6 39.2 40.5 38.1 40.5 36.2C40.5 34.4 39.6 33.3 37.7 33.3H37.1V39.2Z" fill="currentColor" fill-opacity="0.88"/>
+          </svg>
+          <span id="menuDrawerTitle" class="menu-drawer-brand">BD Tool</span>
+        </div>
+        <button id="menuDrawerCloseBtn" class="btn btn-ghost btn-icon menu-close-btn" type="button" aria-label="Close menu">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M18 6 6 18"/>
+            <path d="m6 6 12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="menu-drawer-body">
+        <nav class="menu-drawer-nav" aria-label="Website menu">
+          <button id="drawerNavWebsiteBtn" class="menu-nav-link" type="button">Home</button>
+          <button id="drawerNavDemoBtn" class="menu-nav-link" type="button">Demo Studio</button>
+          <button id="drawerNavWorkspaceBtn" class="menu-nav-link" type="button" hidden>Projects Workspace</button>
+        </nav>
+
+        <section id="drawerAuthSection" class="menu-drawer-section" aria-label="Account access">
+          <div class="menu-auth-actions">
+            <button id="drawerLoginBtn" class="btn btn-outline menu-auth-btn" type="button">Login</button>
+            <button id="drawerRegisterBtn" class="btn btn-primary menu-auth-btn" type="button">Register</button>
+          </div>
+
+          <form id="drawerLoginForm" class="menu-login-form" novalidate>
+            <p class="menu-section-heading">Sign In</p>
+            <div class="field">
+              <label for="drawerLoginEmail">Email Address</label>
+              <input id="drawerLoginEmail" type="email" autocomplete="email" inputmode="email" required placeholder="you@example.com" />
+            </div>
+            <div class="field">
+              <label for="drawerLoginPassword">Password</label>
+              <div class="input-with-btn">
+                <input id="drawerLoginPassword" type="password" autocomplete="current-password" required placeholder="Enter your password" />
+                <button id="drawerLoginVisBtn" class="btn btn-sm input-vis-btn" type="button">Show</button>
+              </div>
+            </div>
+            <p id="drawerLoginError" class="form-error" role="alert"></p>
+            <div class="menu-login-foot">
+              <button id="drawerLoginSubmitBtn" class="btn btn-primary btn-block" type="submit">Sign In</button>
+              <button id="drawerForgotBtn" class="btn-link-inline menu-forgot-link" type="button">Forgot password?</button>
+            </div>
+          </form>
+        </section>
+
+        <section id="drawerAccountSection" class="menu-drawer-section" aria-label="Signed in account" hidden>
+          <p class="menu-section-heading">Account</p>
+          <div class="menu-account-summary">
+            <strong id="drawerAccountName">@user</strong>
+            <span id="drawerAccountSub" class="hint"></span>
+          </div>
+          <div class="menu-auth-actions">
+            <button id="drawerOpenStudioBtn" class="btn btn-primary menu-auth-btn" type="button">Open Studio</button>
+            <button id="drawerLogoutBtn" class="btn btn-outline menu-auth-btn" type="button" data-i18n="logout">Log out</button>
+          </div>
+        </section>
+
+        <section class="menu-drawer-section menu-drawer-prefs" aria-label="Language and appearance">
+          <p class="menu-section-heading">Language &amp; Appearance</p>
+          <label class="menu-pref-field" for="langSelect">
+            <span class="menu-pref-label" data-i18n="langLabel">Language</span>
+            <select id="langSelect" aria-label="Language">
+              <option value="en">English</option>
+            </select>
+          </label>
+          <div class="menu-theme-row">
+            <span class="menu-pref-label">Theme</span>
+            <button id="themeToggle" class="btn btn-outline btn-sm menu-theme-btn" type="button" title="Toggle theme" aria-label="Toggle theme">
+              <svg class="ico-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="4"/>
+                <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+              </svg>
+              <svg class="ico-moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+              </svg>
+              <span id="themeToggleText">Light</span>
+            </button>
+          </div>
+        </section>
+      </div>
+    </aside>
+  </div>
 
   <div id="offlineBanner" class="offline-banner" role="status" hidden>
     <span data-i18n="offlineBannerText">Offline mode — drafts and Store Kit tools stay ready; cloud builds need internet.</span>
@@ -192,165 +279,207 @@
       </div>
     </section>
 
-    <!-- ১. অ্যানিমেশন-প্রথম ল্যান্ডিং ও লগইন -->
-    <section id="loginScreen" class="login-grid" aria-labelledby="loginTitle" hidden>
-      <div class="login-hero">
-        <div id="heroPipeline" class="card hero-pipeline stagger-item stagger-1">
-          <div class="pipe-header">
-            <div class="pipe-header-copy">
-              <h1 id="loginTitle" class="pipe-title">Website &amp; Code to Android App</h1>
-              <p class="pipe-sub">Animated cloud build pipeline — zero server, signed APK &amp; AAB</p>
-            </div>
-            <div class="pipe-view-tabs" role="tablist" aria-label="Animation view">
-              <button type="button" class="pipe-view-btn is-active" role="tab" aria-selected="true" data-pipeview="flow">Build Flow</button>
-              <button type="button" class="pipe-view-btn" role="tab" aria-selected="false" data-pipeview="morph">Web → App</button>
-            </div>
-          </div>
-
-          <div id="pipeViewFlow" class="pipe-view-panel">
-            <div class="pipe-switcher" role="group" aria-label="Source type">
-              <button type="button" class="pipe-src-btn is-active" data-pipe="zip">ZIP Archive</button>
-              <button type="button" class="pipe-src-btn" data-pipe="website">Website URL</button>
-              <button type="button" class="pipe-src-btn" data-pipe="html">HTML App</button>
-              <button type="button" class="pipe-src-btn" data-pipe="github">GitHub Repo</button>
-            </div>
-
-            <div class="pipe-stage-grid" data-active-pipe="zip">
-              <div class="pipe-node pipe-source pipe-seq-1">
-                <div class="pipe-icon-box pipe-icon-source" aria-hidden="true">
-                  <svg class="pipe-svg-zip" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                    <path d="M14 2v6h6"/>
-                    <path d="M10 12h2M10 15h2M10 18h2"/>
-                  </svg>
-                  <svg class="pipe-svg-web" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="12" cy="12" r="9"/>
-                    <path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>
-                  </svg>
-                  <svg class="pipe-svg-html" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="m8 8-4 4 4 4"/>
-                    <path d="m16 8 4 4-4 4"/>
-                    <path d="m13 6-2 12"/>
-                  </svg>
-                  <svg class="pipe-svg-git" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="6" cy="6" r="2.5"/>
-                    <circle cx="18" cy="8" r="2.5"/>
-                    <circle cx="6" cy="18" r="2.5"/>
-                    <path d="M6 8.5v7M8.5 6.5c4 0 7 1.5 9.5 1.5"/>
-                  </svg>
-                </div>
-                <div class="pipe-node-copy">
-                  <strong id="pipeSourceName" class="mono-text">my-webapp.zip</strong>
-                  <span id="pipeSourceSub">Web / Android ZIP</span>
-                </div>
-              </div>
-
-              <div class="pipe-beam" aria-hidden="true">
-                <span class="pipe-beam-pulse"></span>
-              </div>
-
-              <div class="pipe-node pipe-engine pipe-seq-2">
-                <div class="pipe-icon-box pipe-icon-engine" aria-hidden="true">
-                  <svg class="pipe-gear" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="12" cy="12" r="3"/>
-                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.03 1.4 1.15H21a2 2 0 0 1 0 4h-.09c-.63.12-1.14.55-1.51 1.85Z"/>
-                  </svg>
-                </div>
-                <div class="pipe-node-copy">
-                  <strong>Cloud Build</strong>
-                  <span id="pipeEngineStage" class="pipe-stage-label">GitHub Actions</span>
-                </div>
-              </div>
-
-              <div class="pipe-beam pipe-beam-2" aria-hidden="true">
-                <span class="pipe-beam-pulse"></span>
-              </div>
-
-              <div class="pipe-node pipe-output pipe-seq-3">
-                <div class="pipe-icon-box pipe-icon-output" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                    <rect x="6" y="2" width="12" height="20" rx="2.5"/>
-                    <path d="M11 18h2"/>
-                  </svg>
-                </div>
-                <div class="pipe-node-copy">
-                  <strong id="pipeOutputName">Signed APK</strong>
-                  <span id="pipeOutputSub">Play-Ready Release</span>
-                </div>
-              </div>
-            </div>
-
-            <div class="pipe-progress-block">
-              <div class="pipe-progress-track" aria-hidden="true"><span class="pipe-progress-fill"></span></div>
-              <div class="pipe-progress-meta">
-                <span>Processing · Compiling &amp; Signing</span>
-                <span>Completed</span>
-              </div>
-            </div>
-
-            <div class="pipe-result-banner">
-              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M20 6 9 17l-5-5"/>
-              </svg>
-              <span>APK ready to install &amp; publish on Google Play</span>
-            </div>
-          </div>
-
-          <div id="pipeViewMorph" class="pipe-view-panel morph-panel" hidden>
-            <div class="morph-stage" aria-label="Animated website to signed Android app preview">
-              <div class="morph-browser">
-                <div class="morph-bar">
-                  <i></i><i></i><i></i>
-                  <div class="morph-url">
-                    <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <rect x="5" y="11" width="14" height="10" rx="2"/>
-                      <path d="M8 11V7a4 4 0 0 1 8 0v4"/>
-                    </svg>
-                    <span>yourwebsite.com</span>
-                  </div>
-                </div>
-                <div class="morph-content">
-                  <div class="morph-line"></div>
-                  <div class="morph-line is-short"></div>
-                  <div class="morph-line is-accent"></div>
-                  <div class="morph-block"></div>
-                </div>
-              </div>
-
-              <span class="morph-arrow-static" aria-hidden="true">→</span>
-
-              <div class="morph-app">
-                <div class="morph-app-squircle">
-                  <svg viewBox="0 0 24 24" width="48" height="48" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect x="6" y="2" width="12" height="20" rx="2.5"/>
-                    <path d="M11 18h2"/>
-                  </svg>
-                </div>
-                <span class="morph-app-caption">Signed Android APK</span>
-              </div>
-            </div>
-
-            <div class="morph-status-row">
-              <span>From single URL</span>
-              <span aria-hidden="true">·</span>
-              <strong>Signed APK &amp; Play Bundle</strong>
-            </div>
-          </div>
+    <!-- ১. ওয়েবসাইট হোম পেজ (Clean Website Page — কোনো লগইন সিস্টেম নেই) -->
+    <section id="websiteScreen" class="website-showcase anim-enter" aria-labelledby="websiteHeroTitle" hidden>
+      <div class="card website-hero-banner">
+        <div class="website-hero-copy">
+          <span class="website-kicker">BDTOOL · Android App Studio · Developed by MD APON</span>
+          <h1 id="websiteHeroTitle" class="website-hero-title">Turn Any Website, HTML, ZIP, or GitHub Repo into Signed Android Apps</h1>
+          <p class="website-hero-sub">Design adaptive icons, configure Play Store permissions, preview live, and compile release APKs &amp; Play Bundles directly via GitHub Actions — zero backend required.</p>
         </div>
-
-        <div id="landingBuildCounter" class="card build-counter-card stagger-item stagger-2" aria-live="polite">
-          <div class="build-counter-meta">
-            <span class="live-dot" aria-hidden="true"></span>
-            <span class="build-counter-label" data-i18n="totalBuildLabel">Total Build</span>
-          </div>
-          <strong id="landingTotalBuildVal" class="build-counter-val tabular-num">0+ APK</strong>
+        <div class="website-hero-actions">
+          <button id="demoModeBtn" class="btn btn-primary website-demo-cta" type="button" data-i18n="demoModeBtn">Try Demo Workspace (No Token)</button>
         </div>
       </div>
 
-      <div class="card auth-card stagger-item stagger-2">
+      <div id="heroPipeline" class="card hero-pipeline stagger-item stagger-1">
+        <div class="pipe-header">
+          <div class="pipe-header-copy">
+            <h2 id="loginTitle" class="pipe-title">Website &amp; Code to Android App</h2>
+            <p class="pipe-sub">Animated cloud build pipeline — zero server, signed APK &amp; AAB</p>
+          </div>
+          <div class="pipe-view-tabs" role="tablist" aria-label="Animation view">
+            <button type="button" class="pipe-view-btn is-active" role="tab" aria-selected="true" data-pipeview="flow">Build Flow</button>
+            <button type="button" class="pipe-view-btn" role="tab" aria-selected="false" data-pipeview="morph">Web → App</button>
+          </div>
+        </div>
+
+        <div id="pipeViewFlow" class="pipe-view-panel">
+          <div class="pipe-switcher" role="group" aria-label="Source type">
+            <button type="button" class="pipe-src-btn is-active" data-pipe="zip">ZIP Archive</button>
+            <button type="button" class="pipe-src-btn" data-pipe="website">Website URL</button>
+            <button type="button" class="pipe-src-btn" data-pipe="html">HTML App</button>
+            <button type="button" class="pipe-src-btn" data-pipe="github">GitHub Repo</button>
+          </div>
+
+          <div class="pipe-stage-grid" data-active-pipe="zip">
+            <div class="pipe-node pipe-source pipe-seq-1">
+              <div class="pipe-icon-box pipe-icon-source" aria-hidden="true">
+                <svg class="pipe-svg-zip" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                  <path d="M14 2v6h6"/>
+                  <path d="M10 12h2M10 15h2M10 18h2"/>
+                </svg>
+                <svg class="pipe-svg-web" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="9"/>
+                  <path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>
+                </svg>
+                <svg class="pipe-svg-html" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="m8 8-4 4 4 4"/>
+                  <path d="m16 8 4 4-4 4"/>
+                  <path d="m13 6-2 12"/>
+                </svg>
+                <svg class="pipe-svg-git" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="6" cy="6" r="2.5"/>
+                  <circle cx="18" cy="8" r="2.5"/>
+                  <circle cx="6" cy="18" r="2.5"/>
+                  <path d="M6 8.5v7M8.5 6.5c4 0 7 1.5 9.5 1.5"/>
+                </svg>
+              </div>
+              <div class="pipe-node-copy">
+                <strong id="pipeSourceName" class="mono-text">my-webapp.zip</strong>
+                <span id="pipeSourceSub">Web / Android ZIP</span>
+              </div>
+            </div>
+
+            <div class="pipe-beam" aria-hidden="true">
+              <span class="pipe-beam-pulse"></span>
+            </div>
+
+            <div class="pipe-node pipe-engine pipe-seq-2">
+              <div class="pipe-icon-box pipe-icon-engine" aria-hidden="true">
+                <svg class="pipe-gear" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="3"/>
+                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.03 1.4 1.15H21a2 2 0 0 1 0 4h-.09c-.63.12-1.14.55-1.51 1.85Z"/>
+                </svg>
+              </div>
+              <div class="pipe-node-copy">
+                <strong>Cloud Build</strong>
+                <span id="pipeEngineStage" class="pipe-stage-label">GitHub Actions</span>
+              </div>
+            </div>
+
+            <div class="pipe-beam pipe-beam-2" aria-hidden="true">
+              <span class="pipe-beam-pulse"></span>
+            </div>
+
+            <div class="pipe-node pipe-output pipe-seq-3">
+              <div class="pipe-icon-box pipe-icon-output" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="6" y="2" width="12" height="20" rx="2.5"/>
+                  <path d="M11 18h2"/>
+                </svg>
+              </div>
+              <div class="pipe-node-copy">
+                <strong id="pipeOutputName">Signed APK</strong>
+                <span id="pipeOutputSub">Play-Ready Release</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="pipe-progress-block">
+            <div class="pipe-progress-track" aria-hidden="true"><span class="pipe-progress-fill"></span></div>
+            <div class="pipe-progress-meta">
+              <span>Processing · Compiling &amp; Signing</span>
+              <span>Completed</span>
+            </div>
+          </div>
+
+          <div class="pipe-result-banner">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M20 6 9 17l-5-5"/>
+            </svg>
+            <span>APK ready to install &amp; publish on Google Play</span>
+          </div>
+        </div>
+
+        <div id="pipeViewMorph" class="pipe-view-panel morph-panel" hidden>
+          <div class="morph-stage" aria-label="Animated website to signed Android app preview">
+            <div class="morph-browser">
+              <div class="morph-bar">
+                <i></i><i></i><i></i>
+                <div class="morph-url">
+                  <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="5" y="11" width="14" height="10" rx="2"/>
+                    <path d="M8 11V7a4 4 0 0 1 8 0v4"/>
+                  </svg>
+                  <span>yourwebsite.com</span>
+                </div>
+              </div>
+              <div class="morph-content">
+                <div class="morph-line"></div>
+                <div class="morph-line is-short"></div>
+                <div class="morph-line is-accent"></div>
+                <div class="morph-block"></div>
+              </div>
+            </div>
+
+            <span class="morph-arrow-static" aria-hidden="true">→</span>
+
+            <div class="morph-app">
+              <div class="morph-app-squircle">
+                <svg viewBox="0 0 24 24" width="48" height="48" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="6" y="2" width="12" height="20" rx="2.5"/>
+                  <path d="M11 18h2"/>
+                </svg>
+              </div>
+              <span class="morph-app-caption">Signed Android APK</span>
+            </div>
+          </div>
+
+          <div class="morph-status-row">
+            <span>From single URL</span>
+            <span aria-hidden="true">·</span>
+            <strong>Signed APK &amp; Play Bundle</strong>
+          </div>
+        </div>
+
+        <div class="hero-feature-strip">
+          <div class="hero-feat-item">
+            <strong>4 Input Modes</strong>
+            <span>Website URL, HTML, ZIP archive, or GitHub repo</span>
+          </div>
+          <div class="hero-feat-item">
+            <strong>Your GitHub Cloud</strong>
+            <span>Compiles in your own repository via Actions</span>
+          </div>
+          <div class="hero-feat-item">
+            <strong>Signed APK &amp; AAB</strong>
+            <span>Export Android Studio ZIP or Play Store releases</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="landingBuildCounter" class="card build-counter-card stagger-item stagger-2" aria-live="polite">
+        <div class="build-counter-meta">
+          <span class="live-dot" aria-hidden="true"></span>
+          <span class="build-counter-label" data-i18n="totalBuildLabel">Total Build</span>
+        </div>
+        <strong id="landingTotalBuildVal" class="build-counter-val tabular-num">0+ APK</strong>
+      </div>
+    </section>
+
+    <!-- ১a. স্ক্রিন A: আলাদা লগইন পেজ (Dedicated Login Page) -->
+    <section id="loginScreen" class="auth-flow-wrap anim-enter" aria-labelledby="loginCardTitle" hidden>
+      <div class="card auth-card auth-flow-card auth-primary-card">
+        <div class="auth-top-nav">
+          <button id="loginBackHomeBtn" class="btn-link-inline auth-back-link" type="button">← Back to Website</button>
+        </div>
+
         <div class="auth-brand-row">
-          <span class="auth-brand-title">BD Tool</span>
-          <span class="auth-brand-sub">BDTOOL Android Studio · MD APON</span>
+          <div class="auth-brand-id">
+            <span class="auth-brand-title">BDTOOL</span>
+            <span class="auth-brand-sub">Android App Studio · MD APON</span>
+          </div>
+          <div class="auth-mode-switch" role="tablist" aria-label="Account access mode">
+            <button id="loginModeSignInBtn" class="auth-mode-tab is-active" type="button" role="tab" aria-selected="true">Sign In</button>
+            <button id="loginModeRegBtn" class="auth-mode-tab" type="button" role="tab" aria-selected="false">Register</button>
+          </div>
+        </div>
+
+        <div class="auth-header-block">
+          <h1 id="loginCardTitle" class="auth-screen-title">Welcome Back</h1>
+          <p class="auth-screen-sub">Sign in to manage projects, verify security status, and build signed Android APKs &amp; AABs.</p>
         </div>
 
         <div id="regClosedNotice" class="policy-notice" role="status" hidden>
@@ -363,80 +492,386 @@
           <p class="hint" data-i18n="authDisabledDesc">All login methods (GitHub OAuth, Google, and Classic Token) are currently disabled by the administrator. You can still test the Demo Workspace below.</p>
         </div>
 
-        <div id="oauthLoginBox" class="oauth-login-box">
-          <button id="githubOAuthBtn" class="btn btn-primary btn-block github-oauth-btn" type="button">
-            <svg class="gh-icon" viewBox="0 0 16 16" width="18" height="18" aria-hidden="true" fill="currentColor">
-              <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/>
-            </svg>
-            <span data-i18n="continueGithubBtn">Continue with GitHub</span>
-          </button>
-          <p class="hint" data-i18n="oauthScopeHint">Primary sign-in via Firebase GitHub OAuth (starts with minimum read:user identity scope; workspace repo &amp; Actions permissions can be authorized when needed).</p>
-          <p id="oauthError" class="form-error" role="alert"></p>
+        <form id="emailLoginForm" class="form" novalidate>
+          <div class="field">
+            <label for="emailLoginEmail">Email Address</label>
+            <input id="emailLoginEmail" type="email" autocomplete="email" inputmode="email" required placeholder="you@example.com" />
+          </div>
+          <div class="field">
+            <label for="emailLoginPassword">Password</label>
+            <div class="input-with-btn">
+              <input id="emailLoginPassword" type="password" autocomplete="current-password" required placeholder="Enter your password" />
+              <button id="emailLoginVisBtn" class="btn btn-sm input-vis-btn" type="button">Show</button>
+            </div>
+          </div>
+          <div class="auth-row-between">
+            <label class="check">
+              <input id="emailLoginRemember" type="checkbox" checked />
+              <span>Remember me on this device</span>
+            </label>
+            <button id="gotoForgotPasswordBtn" class="btn-link-inline" type="button">Forgot password?</button>
+          </div>
+          <p id="emailLoginError" class="form-error" role="alert"></p>
+          <button id="emailLoginSubmitBtn" class="btn btn-primary btn-block" type="submit">Sign In with Email</button>
+        </form>
+
+        <div class="auth-switch-footer">
+          <span>New to BD Tool?</span>
+          <button id="gotoRegisterBtn" class="btn-link-inline" type="button">Create Account</button>
         </div>
 
-        <div id="googleLoginBox" class="oauth-login-box">
-          <div class="auth-sep" aria-hidden="true"><span>or sign in with Google</span></div>
-          <button id="googleSignInBtn" class="btn btn-outline btn-block github-oauth-btn" type="button">
-            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="currentColor">
-              <path d="M21.8 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.5c-.2 1.2-1 2.3-2 3v2.5h3.2c1.9-1.7 3.1-4.3 3.1-7.3z"/>
-              <path d="M12 22c2.7 0 5-.9 6.7-2.5l-3.2-2.5c-.9.6-2.1 1-3.5 1-2.7 0-4.9-1.8-5.7-4.2H3v2.6C4.7 19.8 8.1 22 12 22z"/>
-              <path d="M6.3 13.8c-.2-.6-.3-1.2-.3-1.8s.1-1.2.3-1.8V7.6H3C2.4 8.9 2 10.4 2 12s.4 3.1 1 4.4l3.3-2.6z"/>
-              <path d="M12 6c1.5 0 2.8.5 3.8 1.5l2.8-2.8C17 3.1 14.7 2 12 2 8.1 2 4.7 4.2 3 7.6l3.3 2.6C7.1 7.8 9.3 6 12 6z"/>
-            </svg>
-            <span>Continue with Google</span>
-          </button>
-          <p id="googleError" class="form-error" role="alert"></p>
+        <div class="auth-sep" aria-hidden="true"><span>or continue with</span></div>
+
+        <div class="auth-provider-row auth-provider-grid">
+          <div id="oauthLoginBox" class="oauth-login-box">
+            <button id="githubOAuthBtn" class="btn btn-outline btn-block github-oauth-btn provider-btn-gh" type="button">
+              <svg class="gh-icon" viewBox="0 0 16 16" width="18" height="18" aria-hidden="true" fill="currentColor">
+                <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/>
+              </svg>
+              <span data-i18n="continueGithubBtn">GitHub</span>
+            </button>
+            <p id="oauthError" class="form-error" role="alert"></p>
+          </div>
+
+          <div id="googleLoginBox" class="oauth-login-box">
+            <button id="googleSignInBtn" class="btn btn-outline btn-block github-oauth-btn provider-btn-google" type="button">
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                <path fill="#EA4335" d="M12 5.4c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 2.1 14.8 1 12 1 7.7 1 4 3.5 2.2 7.1l3.6 2.8C6.7 7.3 9.1 5.4 12 5.4z"/>
+                <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/>
+                <path fill="#FBBC05" d="M5.8 14.1c-.2-.7-.4-1.4-.4-2.1s.1-1.4.4-2.1L2.2 7.1C1.4 8.6 1 10.2 1 12s.4 3.4 1.2 4.9l3.6-2.8z"/>
+                <path fill="#34A853" d="M12 23c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-2.9 0-5.3-1.9-6.2-4.5l-3.6 2.8C4 20.5 7.7 23 12 23z"/>
+              </svg>
+              <span>Google</span>
+            </button>
+            <p id="googleError" class="form-error" role="alert"></p>
+          </div>
+        </div>
+        <p class="hint auth-scope-note" data-i18n="oauthScopeHint">Primary sign-in via Firebase GitHub OAuth (starts with minimum read:user identity scope; workspace repo &amp; Actions permissions can be authorized when needed).</p>
+
+        <details id="classicTokenDetails" class="auth-advanced-box">
+          <summary data-i18n="orConnectGithub">Connect with GitHub Classic Token</summary>
+          <div id="classicTokenLoginBox" class="classic-token-box">
+            <ol class="token-steps">
+              <li data-i18n="tokenStep1">Tap "Create GitHub Classic Token" below and click Generate (only repo + workflow are pre-checked).</li>
+              <li data-i18n="tokenStep2">Copy the token (starts with ghp_) and paste it safely below.</li>
+              <li data-i18n="tokenStep3">Tap Connect &amp; Continue — revoke or delete this token anytime in 1 click on GitHub.</li>
+            </ol>
+
+            <div class="token-guide">
+              <a class="btn btn-outline btn-block" href="https://github.com/settings/tokens/new?scopes=repo,workflow&description=BDTOOL" target="_blank" rel="noopener noreferrer" data-i18n="createTokenBtn">Create GitHub Classic Token</a>
+              <div class="perm-explain">
+                <strong data-i18n="tokenPermsTitle">Why only these 2 permissions are requested</strong>
+                <ul>
+                  <li data-i18n="permRepoWhy">repo — Creates and manages only your BDTOOL workspace and APK releases.</li>
+                  <li data-i18n="permWorkflowWhy">workflow — Runs GitHub Actions inside your own account to compile signed APK &amp; Play Store AAB files.</li>
+                </ul>
+              </div>
+            </div>
+
+            <form id="loginForm" class="form" novalidate>
+              <div class="field">
+                <label for="tokenInput" data-i18n="tokenLabel">GitHub Classic Token</label>
+                <div class="input-with-btn">
+                  <input id="tokenInput" type="password" autocomplete="off" spellcheck="false" required data-i18n-placeholder="tokenPlaceholder" placeholder="ghp_xxxxxxxxxxxxxxxxxxxx" />
+                  <button id="tokenVisBtn" class="btn btn-sm input-vis-btn" type="button" data-i18n="tokenShow">Show</button>
+                </div>
+                <small class="hint" data-i18n="tokenHint">Paste your Classic Token. Held safely in session memory — never stored in Firebase Database.</small>
+              </div>
+
+              <fieldset class="field">
+                <legend data-i18n="loginRepoVisLabel">Workspace repository visibility (BDTOOL)</legend>
+                <div class="segmented segmented-2" role="radiogroup">
+                  <label><input type="radio" name="wsVisibility" value="private" checked /><span data-i18n="visPrivate">Private (Recommended)</span></label>
+                  <label><input type="radio" name="wsVisibility" value="public" /><span data-i18n="visPublic">Public (Open Source)</span></label>
+                </div>
+              </fieldset>
+
+              <label class="check">
+                <input id="rememberBox" type="checkbox" checked />
+                <span data-i18n="rememberLabel">Remember workspace profile on this device (tokens stay memory-only)</span>
+              </label>
+              <p class="form-error" id="loginError" role="alert"></p>
+              <button class="btn btn-outline btn-block" type="submit" data-i18n="connectBtn">Connect &amp; Continue</button>
+            </form>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <!-- ১b. স্ক্রিন B: আলাদা রেজিস্ট্রেশন পেজ (Dedicated Registration Page) -->
+    <section id="registerScreen" class="auth-flow-wrap anim-enter" aria-labelledby="registerTitle" hidden>
+      <div class="card auth-card auth-flow-card">
+        <div class="auth-top-nav">
+          <button id="regBackHomeBtn" class="btn-link-inline auth-back-link" type="button">← Back to Website</button>
         </div>
 
-        <div id="classicTokenLoginBox" class="classic-token-box">
-          <div class="auth-sep" aria-hidden="true"><span data-i18n="orConnectGithub">or connect with GitHub Classic Token</span></div>
+        <div class="auth-brand-row">
+          <div class="auth-brand-id">
+            <span class="auth-brand-title">BDTOOL</span>
+            <span class="auth-brand-sub">Android App Studio · MD APON</span>
+          </div>
+          <div class="auth-mode-switch" role="tablist" aria-label="Account access mode">
+            <button id="regModeSignInBtn" class="auth-mode-tab" type="button" role="tab" aria-selected="false">Sign In</button>
+            <button id="regModeRegBtn" class="auth-mode-tab is-active" type="button" role="tab" aria-selected="true">Register</button>
+          </div>
+        </div>
 
-          <ol class="token-steps">
-            <li data-i18n="tokenStep1">Tap "Create GitHub Classic Token" below and click Generate (only repo + workflow are pre-checked).</li>
-            <li data-i18n="tokenStep2">Copy the token (starts with ghp_) and paste it safely below.</li>
-            <li data-i18n="tokenStep3">Tap Connect &amp; Continue — revoke or delete this token anytime in 1 click on GitHub.</li>
-          </ol>
+        <div class="auth-header-block">
+          <h1 id="registerTitle" class="auth-screen-title">Create Your Account</h1>
+          <p class="auth-screen-sub">Register with email verification to secure your BDTOOL studio workspace and Android builds.</p>
+        </div>
 
-          <div class="token-guide">
-            <a class="btn btn-outline btn-block" href="https://github.com/settings/tokens/new?scopes=repo,workflow&description=BDTOOL" target="_blank" rel="noopener noreferrer" data-i18n="createTokenBtn">Create GitHub Classic Token</a>
-            <div class="perm-explain">
-              <strong data-i18n="tokenPermsTitle">Why only these 2 permissions are requested</strong>
-              <ul>
-                <li data-i18n="permRepoWhy">repo — Creates and manages only your BDTOOL workspace and APK releases.</li>
-                <li data-i18n="permWorkflowWhy">workflow — Runs GitHub Actions inside your own account to compile signed APK &amp; Play Store AAB files.</li>
+        <form id="registerForm" class="form" novalidate>
+          <div class="field">
+            <label for="regFullName">Full Name</label>
+            <input id="regFullName" type="text" autocomplete="name" required maxlength="80" placeholder="MD APON" />
+          </div>
+
+          <div class="field">
+            <label for="regEmail">Email Address</label>
+            <input id="regEmail" type="email" autocomplete="email" inputmode="email" required placeholder="you@example.com" />
+          </div>
+
+          <div class="field">
+            <label for="regPassword">Password</label>
+            <div class="input-with-btn">
+              <input id="regPassword" type="password" autocomplete="new-password" required placeholder="Minimum 8 characters" />
+              <button id="regPasswordVisBtn" class="btn btn-sm input-vis-btn" type="button">Show</button>
+            </div>
+            <div class="pw-meter-wrap" aria-live="polite">
+              <div class="pw-meter-head">
+                <span>Password strength</span>
+                <span id="regPwLabel" class="pw-meter-label">Enter a password</span>
+              </div>
+              <div id="regPwBars" class="pw-meter-bars" data-level="empty" aria-hidden="true">
+                <span class="pw-bar"></span>
+                <span class="pw-bar"></span>
+                <span class="pw-bar"></span>
+                <span class="pw-bar"></span>
+              </div>
+              <ul class="pw-checks">
+                <li id="regPwChkLen" class="pw-check-item">At least 8 characters</li>
+                <li id="regPwChkUpper" class="pw-check-item">Uppercase letter (A-Z)</li>
+                <li id="regPwChkLower" class="pw-check-item">Lowercase letter (a-z)</li>
+                <li id="regPwChkNum" class="pw-check-item">Number (0-9)</li>
+                <li id="regPwChkSpec" class="pw-check-item">Special symbol (bonus)</li>
               </ul>
             </div>
           </div>
 
-          <form id="loginForm" class="form" novalidate>
-            <div class="field">
-              <label for="tokenInput" data-i18n="tokenLabel">GitHub Classic Token</label>
-              <div class="input-with-btn">
-                <input id="tokenInput" type="password" autocomplete="off" spellcheck="false" required data-i18n-placeholder="tokenPlaceholder" placeholder="ghp_xxxxxxxxxxxxxxxxxxxx" />
-                <button id="tokenVisBtn" class="btn btn-sm input-vis-btn" type="button" data-i18n="tokenShow">Show</button>
-              </div>
-              <small class="hint" data-i18n="tokenHint">Paste your Classic Token. Held safely in session memory — never stored in Firebase Database.</small>
+          <div class="field">
+            <label for="regConfirmPassword">Confirm Password</label>
+            <div class="input-with-btn">
+              <input id="regConfirmPassword" type="password" autocomplete="new-password" required placeholder="Re-enter password" />
+              <button id="regConfirmVisBtn" class="btn btn-sm input-vis-btn" type="button">Show</button>
             </div>
+          </div>
 
-            <fieldset class="field">
-              <legend data-i18n="loginRepoVisLabel">Workspace repository visibility (BDTOOL)</legend>
-              <div class="segmented segmented-2" role="radiogroup">
-                <label><input type="radio" name="wsVisibility" value="private" checked /><span data-i18n="visPrivate">Private (Recommended)</span></label>
-                <label><input type="radio" name="wsVisibility" value="public" /><span data-i18n="visPublic">Public (Open Source)</span></label>
-              </div>
-            </fieldset>
+          <label class="check">
+            <input id="regTermsCheck" type="checkbox" required />
+            <span>I agree to use BD Tool responsibly under its MIT terms and keep my signing keys secure.</span>
+          </label>
 
-            <label class="check">
-              <input id="rememberBox" type="checkbox" checked />
-              <span data-i18n="rememberLabel">Remember workspace profile on this device (tokens stay memory-only)</span>
-            </label>
-            <p class="form-error" id="loginError" role="alert"></p>
-            <button class="btn btn-outline btn-block" type="submit" data-i18n="connectBtn">Connect &amp; Continue</button>
-          </form>
+          <p id="registerError" class="form-error" role="alert"></p>
+          <button id="regSubmitBtn" class="btn btn-primary btn-block" type="submit">Create Account &amp; Send Verification</button>
+        </form>
+
+        <div class="auth-switch-footer">
+          <span>Already have an account?</span>
+          <button id="regToLoginBtn" class="btn-link-inline" type="button">Back to Login</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ১c. স্ক্রিন C: ইমেইল ভেরিফিকেশন পেন্ডিং (Email Verification Pending) -->
+    <section id="verifyPendingScreen" class="auth-flow-wrap anim-enter" aria-labelledby="verifyPendingTitle" hidden>
+      <div class="card auth-card auth-flow-card">
+        <div class="auth-hero-icon" aria-hidden="true">
+          <svg class="svg-envelope-float" viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="5" width="18" height="14" rx="2.5"/>
+            <path d="m3 7 9 6 9-6"/>
+          </svg>
         </div>
 
-        <div class="auth-sep" aria-hidden="true"><span>or</span></div>
-        <button id="demoModeBtn" class="btn btn-block demo-hero-btn" type="button" data-i18n="demoModeBtn">Try Demo Workspace (No Token)</button>
+        <div class="auth-flow-center">
+          <span class="status-tag warn">Verification Pending</span>
+          <h1 id="verifyPendingTitle">Verify Your Email</h1>
+          <p class="muted">We sent a Firebase verification link to your inbox. Open the link in your email, then return here to continue.</p>
+          <div id="verifyPendingFullEmail" class="auth-email-pill mono-text">you@example.com</div>
+          <p class="hint">Masked preview: <strong id="verifyPendingMaskedEmail">yo***@example.com</strong></p>
+        </div>
+
+        <div id="verifyPendingDiag" class="auth-diag-box" role="status" hidden></div>
+
+        <div class="kit-tool-stack">
+          <button id="verifyRefreshStatusBtn" class="btn btn-primary btn-block" type="button">Verify / Refresh Verification Status</button>
+          <button id="verifyResendBtn" class="btn btn-outline btn-block" type="button">Resend Verification Email</button>
+        </div>
+
+        <div class="auth-tip-box">
+          <strong>Didn’t see the email?</strong>
+          <span>Check your Spam or Promotions folder, wait up to 60 seconds, or verify you typed your email correctly below.</span>
+        </div>
+
+        <button id="toggleChangeEmailBtn" class="btn-link-inline" type="button">Wrong email? Change email address</button>
+
+        <form id="changeEmailBox" class="auth-inline-card form" hidden novalidate>
+          <div class="field">
+            <label for="changeEmailNewInput">New Email Address</label>
+            <input id="changeEmailNewInput" type="email" autocomplete="email" placeholder="new-email@example.com" required />
+          </div>
+          <div class="field">
+            <label for="changeEmailPassword">Current Password (for security check)</label>
+            <input id="changeEmailPassword" type="password" autocomplete="current-password" placeholder="Enter your password" />
+          </div>
+          <p id="changeEmailError" class="form-error" role="alert"></p>
+          <button id="changeEmailSubmitBtn" class="btn btn-primary btn-sm" type="submit">Send Verification to New Email</button>
+        </form>
+
+        <div class="auth-switch-footer">
+          <button id="verifyBackToLoginBtn" class="btn-link-inline" type="button">Sign out &amp; Back to Login</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ১d. স্ক্রিন D: ইমেইল ভেরিফিকেশন প্রসেসিং (Verification Processing) -->
+    <section id="verifyProcessingScreen" class="auth-flow-wrap anim-enter" aria-live="polite" hidden>
+      <div class="card auth-card auth-flow-card">
+        <div class="auth-hero-icon" aria-hidden="true">
+          <span class="mini-spinner"></span>
+        </div>
+        <div class="auth-flow-center">
+          <h1>Checking Verification Status</h1>
+          <p id="verifyProcessingMsg" class="muted">Reloading your Firebase Authentication account state…</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ১e. স্ক্রিন E: ইমেইল ভেরিফিকেশন সফল (Verification Success) -->
+    <section id="verifySuccessScreen" class="auth-flow-wrap anim-enter" aria-labelledby="verifySuccessTitle" hidden>
+      <div class="card auth-card auth-flow-card">
+        <div class="auth-hero-icon is-success" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path class="svg-check-draw" d="M20 6 9 17l-5-5"/>
+          </svg>
+        </div>
+        <div class="auth-flow-center">
+          <span class="status-tag ok">EMAIL VERIFIED</span>
+          <h1 id="verifySuccessTitle">Email Verified Successfully</h1>
+          <p class="muted">Your email address is confirmed by Firebase Authentication. Full studio access and Android build tools are unlocked.</p>
+          <div id="verifySuccessEmail" class="auth-email-pill mono-text"></div>
+          <p id="verifyRedirectCountdown" class="hint"></p>
+        </div>
+        <button id="verifyContinueBtn" class="btn btn-primary btn-block" type="button">Continue to Dashboard</button>
+      </div>
+    </section>
+
+    <!-- ১f. স্ক্রিন F: ইমেইল ভেরিফিকেশন ত্রুটি (Verification Error) -->
+    <section id="verifyErrorScreen" class="auth-flow-wrap anim-enter" aria-labelledby="verifyErrorTitle" hidden>
+      <div class="card auth-card auth-flow-card">
+        <div class="auth-hero-icon is-danger" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9"/>
+            <path d="M12 8v5"/>
+            <circle cx="12" cy="16.5" r="0.8" fill="currentColor"/>
+          </svg>
+        </div>
+        <div class="auth-flow-center">
+          <span class="status-tag bad">Verification Issue</span>
+          <h1 id="verifyErrorTitle">Verification Could Not Be Completed</h1>
+          <p id="verifyErrorDesc" class="muted">The verification link may have expired or your session was signed out.</p>
+        </div>
+        <div class="kit-tool-stack">
+          <button id="verifyErrorResendBtn" class="btn btn-primary btn-block" type="button">Go to Verification Pending</button>
+          <button id="verifyErrorLoginBtn" class="btn btn-outline btn-block" type="button">Back to Login</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ১g. স্ক্রিন G: পাসওয়ার্ড রিসেট অনুরোধ (Forgot Password) -->
+    <section id="forgotPasswordScreen" class="auth-flow-wrap anim-enter" aria-labelledby="forgotTitle" hidden>
+      <div class="card auth-card auth-flow-card">
+        <div class="auth-hero-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="11" width="16" height="10" rx="2.5"/>
+            <path d="M8 11V7a4 4 0 0 1 8 0v4"/>
+          </svg>
+        </div>
+        <div class="auth-flow-center">
+          <h1 id="forgotTitle">Reset Your Password</h1>
+          <p class="muted">Enter the email registered with your BD Tool account and Firebase will send a secure password reset link.</p>
+        </div>
+        <form id="forgotPasswordForm" class="form" novalidate>
+          <div class="field">
+            <label for="forgotEmailInput">Email Address</label>
+            <input id="forgotEmailInput" type="email" autocomplete="email" inputmode="email" required placeholder="you@example.com" />
+          </div>
+          <p id="forgotError" class="form-error" role="alert"></p>
+          <button id="forgotSubmitBtn" class="btn btn-primary btn-block" type="submit">Send Reset Link</button>
+        </form>
+        <div class="auth-switch-footer">
+          <button id="forgotToLoginBtn" class="btn-link-inline" type="button">← Back to Login</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ১h. স্ক্রিন H: পাসওয়ার্ড রিসেট ইমেইল পাঠানো হয়েছে (Reset Email Sent) -->
+    <section id="resetSentScreen" class="auth-flow-wrap anim-enter" aria-labelledby="resetSentTitle" hidden>
+      <div class="card auth-card auth-flow-card">
+        <div class="auth-hero-icon" aria-hidden="true">
+          <svg class="svg-envelope-float" viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="5" width="18" height="14" rx="2.5"/>
+            <path d="m3 7 9 6 9-6"/>
+          </svg>
+        </div>
+        <div class="auth-flow-center">
+          <span class="status-tag ok">Reset Instructions Sent</span>
+          <h1 id="resetSentTitle">Check Your Inbox</h1>
+          <p class="muted">If an account matches <strong id="resetSentMaskedEmail">yo***@example.com</strong>, a Firebase password reset link is on the way.</p>
+        </div>
+        <div id="resetSentDiag" class="auth-diag-box is-ok" role="status" hidden></div>
+        <div class="auth-tip-box">
+          <strong>Helpful tips</strong>
+          <span>Check Spam or Junk mail if you don’t see it within 1–2 minutes. Reset links expire automatically for your security.</span>
+        </div>
+        <div class="kit-tool-stack">
+          <button id="resetResendBtn" class="btn btn-outline btn-block" type="button">Resend Reset Link</button>
+          <button id="resetSentToLoginBtn" class="btn btn-primary btn-block" type="button">Back to Login</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ১i. স্ক্রিন I: পাসওয়ার্ড রিসেট সম্পন্ন (Password Reset Completion) -->
+    <section id="resetCompleteScreen" class="auth-flow-wrap anim-enter" aria-labelledby="resetCompleteTitle" hidden>
+      <div class="card auth-card auth-flow-card">
+        <div id="resetCompleteIcon" class="auth-hero-icon is-success" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path class="svg-check-draw" d="M20 6 9 17l-5-5"/>
+          </svg>
+        </div>
+        <div class="auth-flow-center">
+          <h1 id="resetCompleteTitle">Password Reset Successful</h1>
+          <p id="resetCompleteDesc" class="muted">Your new password has been saved. Sign in with your updated password to access your dashboard.</p>
+        </div>
+        <button id="resetCompleteToLoginBtn" class="btn btn-primary btn-block" type="button">Return to Login</button>
+      </div>
+    </section>
+
+    <!-- ১k. স্ক্রিন K: সেশন মেয়াদ উত্তীর্ণ (Session Expired / Re-authentication Required) -->
+    <section id="sessionExpiredScreen" class="auth-flow-wrap anim-enter" aria-labelledby="sessionExpiredTitle" hidden>
+      <div class="card auth-card auth-flow-card">
+        <div class="auth-hero-icon is-warn" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9"/>
+            <path d="M12 7v5l3 2"/>
+          </svg>
+        </div>
+        <div class="auth-flow-center">
+          <span class="status-tag warn">SESSION EXPIRED</span>
+          <h1 id="sessionExpiredTitle">Re-authentication Required</h1>
+          <p id="sessionExpiredMsg" class="muted">Your Firebase session expired or security credentials changed. Please sign in again to continue.</p>
+        </div>
+        <button id="sessionExpiredLoginBtn" class="btn btn-primary btn-block" type="button">Sign In Again</button>
       </div>
     </section>
 
@@ -475,6 +910,17 @@
           <button id="oauthBannerReauthPublicBtn" class="btn btn-sm" type="button">Public + Actions</button>
           <button id="oauthBannerReauthFullBtn" class="btn btn-primary btn-sm" type="button">Private + Actions</button>
           <button id="oauthRepoBannerBtn" class="btn btn-outline btn-sm" type="button" data-i18n="connectRepoAccessBtn">Use Classic Token</button>
+        </div>
+      </div>
+
+      <div id="emailVerifyTopBanner" class="verify-top-banner" role="status" hidden>
+        <div class="verify-top-banner-copy">
+          <strong>Email Verification Required</strong>
+          <span class="hint">Verify your email to unlock APK/AAB builds, repository exports, and protected downloads.</span>
+        </div>
+        <div class="oauth-banner-actions">
+          <button id="topBannerVerifyBtn" class="btn btn-primary btn-sm" type="button">Verify Email</button>
+          <button id="topBannerRefreshBtn" class="btn btn-sm" type="button">Refresh</button>
         </div>
       </div>
 
@@ -1269,6 +1715,84 @@
       <!-- সেটিংস -->
       <section id="panel-settings" class="panel" role="tabpanel" hidden>
         <div class="settings-grid">
+          <div class="card profile-security-card" id="accountSecurityCard">
+            <div class="profile-sec-header">
+              <div class="profile-identity-row">
+                <div id="profileAvatarCircle" class="profile-avatar-circle" aria-hidden="true">BD</div>
+                <div class="profile-identity-meta">
+                  <div class="row-actions">
+                    <h2 id="profileDisplayName">BD Tool User</h2>
+                    <button id="editProfileNameBtn" class="btn btn-sm" type="button" hidden>Edit Name</button>
+                  </div>
+                  <p id="profileEmailVal" class="hint mono-text">—</p>
+                </div>
+              </div>
+              <div class="row-actions">
+                <span id="profileVerifyBadge" class="status-tag warn">UNVERIFIED</span>
+                <button id="profileSignOutBtn" class="btn btn-sm" type="button">Sign Out</button>
+              </div>
+            </div>
+
+            <form id="editProfileNameForm" class="auth-inline-card form" hidden novalidate>
+              <div class="field">
+                <label for="editProfileNameInput">Display Name</label>
+                <input id="editProfileNameInput" type="text" required maxlength="80" placeholder="Your full name" />
+              </div>
+              <div class="row-actions">
+                <button id="saveProfileNameBtn" class="btn btn-primary btn-sm" type="submit">Save Name</button>
+                <button id="cancelProfileNameBtn" class="btn btn-sm" type="button">Cancel</button>
+              </div>
+            </form>
+
+            <div class="profile-sec-grid">
+              <div class="sec-subbox">
+                <h3>Account Verification &amp; Details</h3>
+                <dl class="sec-kv-list">
+                  <div class="sec-kv-row">
+                    <dt class="sec-kv-label">Email Status</dt>
+                    <dd id="profileEmailStatusText" class="sec-kv-val">—</dd>
+                  </div>
+                  <div class="sec-kv-row">
+                    <dt class="sec-kv-label">Account Status</dt>
+                    <dd id="profileAccountStatusVal" class="sec-kv-val">Active</dd>
+                  </div>
+                  <div class="sec-kv-row">
+                    <dt class="sec-kv-label">Provider</dt>
+                    <dd id="profileProviderVal" class="sec-kv-val">—</dd>
+                  </div>
+                  <div class="sec-kv-row">
+                    <dt class="sec-kv-label">Registered</dt>
+                    <dd id="profileCreatedAtVal" class="sec-kv-val">—</dd>
+                  </div>
+                </dl>
+                <div class="row-actions" id="profileVerifyActions">
+                  <button id="profileVerifyEmailBtn" class="btn btn-primary btn-sm" type="button" hidden>Verify Email</button>
+                  <button id="profileRefreshVerifyBtn" class="btn btn-sm" type="button" hidden>Refresh Verification</button>
+                </div>
+              </div>
+
+              <div class="sec-subbox" id="profilePasswordBox">
+                <h3>Password &amp; Security</h3>
+                <form id="changePasswordForm" class="form" novalidate>
+                  <div class="field">
+                    <label for="secCurrentPassword">Current Password</label>
+                    <input id="secCurrentPassword" type="password" autocomplete="current-password" required placeholder="Current password" />
+                  </div>
+                  <div class="field">
+                    <label for="secNewPassword">New Password</label>
+                    <input id="secNewPassword" type="password" autocomplete="new-password" required placeholder="Min 8 chars, mixed case &amp; number" />
+                  </div>
+                  <p id="secPasswordMsg" class="hint" role="status"></p>
+                  <div class="row-actions">
+                    <button id="secChangePasswordBtn" class="btn btn-primary btn-sm" type="submit">Update Password</button>
+                    <button id="profileResetPasswordBtn" class="btn btn-outline btn-sm" type="button">Send Reset Email</button>
+                  </div>
+                </form>
+                <p id="profileOAuthPasswordNote" class="hint" hidden>You are signed in with a third-party provider or token session. Manage your password through your provider.</p>
+              </div>
+            </div>
+          </div>
+
           <div class="card perm-status-card" id="githubPermissionsCard">
             <div class="perm-card-head">
               <h2>GitHub OAuth Scopes &amp; Operations</h2>
@@ -1605,6 +2129,34 @@
       <div class="confirm-actions">
         <button id="htmlEditorRefreshBtn" class="btn" type="button" data-i18n="refresh">Refresh</button>
         <button id="htmlEditorApplyBtn" class="btn btn-primary" type="button" data-i18n="htmlStudioApply">Apply &amp; Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ইমেইল ভেরিফিকেশন গেট মডাল (Verification Required Gate) -->
+  <div id="verifyRequiredOverlay" class="push-overlay" role="dialog" aria-modal="true" aria-labelledby="verifyModalTitle" hidden>
+    <div class="push-card ks-card confirm-card">
+      <div class="ks-head">
+        <div class="ks-title-wrap">
+          <span class="ks-badge-ico confirm-badge-warn" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="5" width="18" height="14" rx="2.5"/>
+              <path d="m3 7 9 6 9-6"/>
+            </svg>
+          </span>
+          <div class="ks-heading">
+            <h2 id="verifyModalTitle" class="ks-title">Email Verification Required</h2>
+            <p id="verifyModalOpMeta" class="hint"></p>
+          </div>
+        </div>
+        <button id="verifyModalCloseBtn" class="btn btn-ghost btn-sm ks-close" type="button" aria-label="Close">×</button>
+      </div>
+      <p id="verifyModalDesc" class="confirm-desc">Please verify your email address before triggering cloud builds, exporting projects, or accessing protected signing keys.</p>
+      <p id="verifyModalFeedback" class="hint" role="status" hidden></p>
+      <div class="kit-tool-stack">
+        <button id="verifyModalVerifyBtn" class="btn btn-primary btn-block" type="button">Open Verification Screen</button>
+        <button id="verifyModalResendBtn" class="btn btn-outline btn-block" type="button">Resend Verification Email</button>
+        <button id="verifyModalRefreshBtn" class="btn btn-block" type="button">I Already Verified — Refresh Status</button>
       </div>
     </div>
   </div>

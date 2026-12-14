@@ -19,6 +19,177 @@ import { incrementTotalBuildCount } from './firebase-stats.js?v=17';
 
 export { AuthPolicyError };
 
+export const EMAIL_VERIFICATION_CONTINUE_URL = 'https://bdtoolbox.pages.dev/verify-email';
+
+export function getEmailActionCodeSettings(continueUrl = EMAIL_VERIFICATION_CONTINUE_URL) {
+  return {
+    url: String(continueUrl || EMAIL_VERIFICATION_CONTINUE_URL),
+    handleCodeInApp: false,
+  };
+}
+
+export function validateEmailFormat(rawEmail) {
+  const email = String(rawEmail || '').trim();
+  if (!email) return { valid: false, email: '', message: 'Email address is required.' };
+  if (email.length > 254) return { valid: false, email, message: 'Email address is too long.' };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+    return { valid: false, email, message: 'Please enter a valid email address.' };
+  }
+  return { valid: true, email, message: '' };
+}
+
+export function evaluatePasswordStrength(rawPassword) {
+  const pw = String(rawPassword || '');
+  const checks = {
+    length: pw.length >= 8,
+    lower: /[a-z]/.test(pw),
+    upper: /[A-Z]/.test(pw),
+    number: /[0-9]/.test(pw),
+    special: /[^A-Za-z0-9\s]/.test(pw),
+  };
+  const classCount = [checks.lower, checks.upper, checks.number, checks.special].filter(Boolean).length;
+  let score = 0;
+  if (checks.length) score += 1;
+  if (pw.length >= 12) score += 1;
+  if (classCount >= 2) score += 1;
+  if (classCount >= 3) score += 1;
+  if (classCount === 4 && pw.length >= 10) score = 4;
+
+  let level = 'weak';
+  let label = 'Weak';
+  if (!pw) {
+    level = 'empty';
+    label = 'Enter a password';
+  } else if (!checks.length || score <= 1) {
+    level = 'weak';
+    label = 'Weak';
+  } else if (score === 2) {
+    level = 'fair';
+    label = 'Fair';
+  } else if (score === 3) {
+    level = 'good';
+    label = 'Good';
+  } else {
+    level = 'strong';
+    label = 'Strong';
+  }
+
+  const valid = checks.length && checks.lower && checks.upper && checks.number;
+  return {
+    valid,
+    score: pw ? Math.max(1, Math.min(4, score)) : 0,
+    level,
+    label,
+    checks,
+  };
+}
+
+export function maskEmailAddress(rawEmail) {
+  const email = String(rawEmail || '').trim();
+  const atIdx = email.indexOf('@');
+  if (atIdx <= 0) return email || 'your email';
+  const local = email.slice(0, atIdx);
+  const domain = email.slice(atIdx);
+  if (local.length <= 2) return `${local[0] || '*'}***${domain}`;
+  return `${local.slice(0, 2)}***${domain}`;
+}
+
+export function mapFirebaseAuthError(err, context = 'auth') {
+  if (err instanceof AuthPolicyError) {
+    return {
+      code: err.code || 'AUTH_POLICY_ERROR',
+      message: redactSecrets(err.message || 'Authentication restricted by policy.'),
+      category: 'policy',
+    };
+  }
+  const code = String(err?.code || '').trim();
+  const rawMsg = String(err?.message || '').toLowerCase();
+
+  if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+    return {
+      code: code || 'INVALID_CREDENTIALS',
+      message: context === 'reauth'
+        ? 'Current password is incorrect. Please check and try again.'
+        : 'Invalid email address or password.',
+      category: 'credentials',
+    };
+  }
+  if (code === 'auth/email-already-in-use') {
+    return {
+      code,
+      message: 'An account with this email already exists. Try signing in or resetting your password.',
+      category: 'duplicate',
+    };
+  }
+  if (code === 'auth/invalid-email') {
+    return { code, message: 'Please enter a valid email address.', category: 'validation' };
+  }
+  if (code === 'auth/weak-password') {
+    return {
+      code,
+      message: 'Password is too weak. Use at least 8 characters including uppercase, lowercase, and a number.',
+      category: 'validation',
+    };
+  }
+  if (code === 'auth/too-many-requests') {
+    return {
+      code,
+      message: 'Too many requests from this device. Please wait a few minutes before trying again.',
+      category: 'rate_limit',
+    };
+  }
+  if (code === 'auth/network-request-failed' || rawMsg.includes('network')) {
+    return {
+      code: code || 'NETWORK_ERROR',
+      message: 'Network connection failed. Check your internet access and try again.',
+      category: 'network',
+    };
+  }
+  if (code === 'auth/user-disabled') {
+    return { code, message: 'This account has been disabled. Contact support or an administrator.', category: 'disabled' };
+  }
+  if (code === 'auth/expired-action-code') {
+    return {
+      code,
+      message: 'This verification or reset link has expired. Request a fresh link to continue.',
+      category: 'expired',
+    };
+  }
+  if (code === 'auth/invalid-action-code') {
+    return {
+      code,
+      message: 'This link is invalid or has already been used.',
+      category: 'invalid_link',
+    };
+  }
+  if (code === 'auth/requires-recent-login') {
+    return {
+      code,
+      message: 'For your security, please re-enter your current password or sign in again before making this change.',
+      category: 'reauth',
+    };
+  }
+  if (code === 'auth/user-token-expired') {
+    return {
+      code,
+      message: 'Your session has expired. Please sign in again to continue.',
+      category: 'session_expired',
+    };
+  }
+  if (code === 'auth/operation-not-allowed') {
+    return {
+      code,
+      message: 'Email/Password sign-in is not enabled in Firebase Authentication Console yet.',
+      category: 'config',
+    };
+  }
+  return {
+    code: code || 'AUTH_ERROR',
+    message: redactSecrets(err?.message || 'Authentication request failed. Please try again.'),
+    category: 'unknown',
+  };
+}
+
 export const GITHUB_OAUTH_SCOPE_TIERS = Object.freeze({
   identity: Object.freeze(['read:user']),
   public_workspace: Object.freeze(['public_repo', 'workflow']),
@@ -331,18 +502,24 @@ async function syncAuthenticatedUserRecord(
       authMethod: loginMethod,
       oauthConnected: loginMethod === 'github_oauth' ? true : Boolean(connections.oauthConnected),
       googleConnected: loginMethod === 'google' ? true : Boolean(connections.googleConnected),
+      passwordConnected: loginMethod === 'password' ? true : Boolean(connections.passwordConnected),
       ...(Array.isArray(scopesVerified) ? { scopesVerified } : {}),
       lastVerifiedAt: ts,
     };
 
     await dbMod.update(dbMod.ref(db, `users/${uid}/profile`), updatedProfile);
     await dbMod.update(dbMod.ref(db, `users/${uid}/connections`), updatedConnections);
+    if (fbUser.emailVerified === true && status.emailVerified !== true) {
+      await dbMod.set(dbMod.ref(db, `users/${uid}/status/emailVerified`), true).catch(() => {});
+      status.emailVerified = true;
+    }
 
     return {
       ok: true,
       uid,
       isNew: false,
       authMethod: loginMethod,
+      emailVerified: Boolean(fbUser.emailVerified),
       firebaseUser: fbUser,
       profile: updatedProfile,
       status,
@@ -376,12 +553,14 @@ async function syncAuthenticatedUserRecord(
     role: 'user',
     accountStatus: requiresApproval ? 'pending' : 'active',
     approvalStatus: requiresApproval ? 'pending' : 'approved',
+    emailVerified: Boolean(fbUser.emailVerified),
     updatedAt: ts,
   };
   const newConnections = {
     authMethod: loginMethod,
     oauthConnected: loginMethod === 'github_oauth',
     googleConnected: loginMethod === 'google',
+    passwordConnected: loginMethod === 'password',
     classicTokenVerified: false,
     ...(Array.isArray(scopesVerified) ? { scopesVerified } : {}),
     lastVerifiedAt: ts,
@@ -418,6 +597,7 @@ async function syncAuthenticatedUserRecord(
     uid,
     isNew: true,
     authMethod: loginMethod,
+    emailVerified: Boolean(fbUser.emailVerified),
     firebaseUser: fbUser,
     profile: newProfile,
     status: newStatus,
@@ -692,8 +872,14 @@ export async function verifyClassicTokenDirect(rawToken, fetchImpl = typeof fetc
   let statusObj = { role: 'user', accountStatus: 'active', approvalStatus: 'approved' };
   const currentUser = clients?.auth?.currentUser;
   if (currentUser) {
+    const pIds = (currentUser.providerData || []).map((p) => p.providerId);
+    const activeLoginMethod = pIds.includes('github.com')
+      ? 'github_oauth'
+      : pIds.includes('password')
+        ? 'password'
+        : 'google';
     const syncRes = await syncAuthenticatedUserRecord(clients, currentUser, {
-      loginMethod: currentUser.providerData?.some((p) => p.providerId === 'github.com') ? 'github_oauth' : 'google',
+      loginMethod: activeLoginMethod,
       githubUsername: permInfo.profile.githubUsername,
       githubId: permInfo.profile.githubId,
       scopesVerified: permInfo.scopes,
@@ -718,28 +904,426 @@ export async function verifyClassicTokenDirect(rawToken, fetchImpl = typeof fetc
   };
 }
 
-export async function syncFirebaseSessionIfSignedIn() {
-  const clients = await getFirebaseClients();
+export async function setAuthPersistencePreference(rememberMe = true, getClientsImpl = getFirebaseClients) {
+  const clients = await getClientsImpl();
+  if (!clients?.auth || !clients?.authMod?.setPersistence) return false;
+  const persistence = rememberMe
+    ? clients.authMod.browserLocalPersistence
+    : clients.authMod.browserSessionPersistence;
+  if (!persistence) return false;
+  try {
+    await clients.authMod.setPersistence(clients.auth, persistence);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function reloadFirebaseUserSafe(authMod, user) {
+  if (!user) return null;
+  try {
+    if (typeof authMod?.reload === 'function') {
+      await authMod.reload(user);
+    } else if (typeof user.reload === 'function') {
+      await user.reload();
+    }
+  } catch (err) {
+    const code = String(err?.code || '');
+    if (code === 'auth/user-token-expired' || code === 'auth/user-disabled') {
+      throw err;
+    }
+  }
+  return user;
+}
+
+export async function registerWithEmailPasswordFirebase(
+  { fullName, email, password, rememberMe = true } = {},
+  getClientsImpl = getFirebaseClients,
+) {
+  const cleanName = String(fullName || '').trim();
+  if (cleanName.length < 2) {
+    throw new AuthPolicyError('Please enter your full name (at least 2 characters).', {
+      code: 'INVALID_DISPLAY_NAME',
+      status: 400,
+    });
+  }
+  const emailCheck = validateEmailFormat(email);
+  if (!emailCheck.valid) {
+    throw new AuthPolicyError(emailCheck.message, { code: 'INVALID_EMAIL', status: 400 });
+  }
+  const pwCheck = evaluatePasswordStrength(password);
+  if (!pwCheck.valid) {
+    throw new AuthPolicyError('Password must be at least 8 characters and include uppercase, lowercase, and a number.', {
+      code: 'WEAK_PASSWORD',
+      status: 400,
+    });
+  }
+
+  const clients = await getClientsImpl();
+  if (!clients?.auth || !clients?.authMod?.createUserWithEmailAndPassword) {
+    throw new Error('Firebase Authentication SDK could not be loaded.');
+  }
+
+  const settings = await getCurrentSettingsSafe(clients);
+  if (settings.maintenanceMode) {
+    throw new AuthPolicyError(settings.maintenanceMessage || 'System is under maintenance.', {
+      code: 'MAINTENANCE_MODE',
+      status: 503,
+    });
+  }
+  if (settings.registrationEnabled === false) {
+    throw new AuthPolicyError('New user registration is currently disabled by the administrator.', {
+      code: 'REGISTRATION_DISABLED',
+      status: 403,
+    });
+  }
+
+  const { auth, authMod } = clients;
+  await setAuthPersistencePreference(rememberMe, async () => clients);
+
+  const cred = await authMod.createUserWithEmailAndPassword(auth, emailCheck.email, String(password));
+  const fbUser = cred.user;
+
+  if (typeof authMod.updateProfile === 'function') {
+    await authMod.updateProfile(fbUser, { displayName: cleanName }).catch(() => {});
+  }
+
+  const syncRes = await syncAuthenticatedUserRecord(clients, fbUser, { loginMethod: 'password' });
+
+  let verificationEmailSent = false;
+  let verificationError = null;
+  try {
+    if (typeof authMod.sendEmailVerification === 'function') {
+      await authMod.sendEmailVerification(fbUser, getEmailActionCodeSettings());
+      verificationEmailSent = true;
+    }
+  } catch (err) {
+    verificationEmailSent = false;
+    verificationError = mapFirebaseAuthError(err, 'verification_send');
+  }
+
+  return {
+    redirected: false,
+    ...syncRes,
+    emailVerified: Boolean(fbUser.emailVerified),
+    verificationEmailSent,
+    verificationError,
+    githubAccessToken: null,
+    tokenPermissions: emptyGitHubTokenPermissions('EMAIL_PASSWORD_SESSION'),
+  };
+}
+
+export async function signInWithEmailPasswordFirebase(
+  { email, password, rememberMe = false } = {},
+  getClientsImpl = getFirebaseClients,
+) {
+  const emailCheck = validateEmailFormat(email);
+  if (!emailCheck.valid) {
+    throw new AuthPolicyError(emailCheck.message, { code: 'INVALID_EMAIL', status: 400 });
+  }
+  if (!String(password || '')) {
+    throw new AuthPolicyError('Password is required.', { code: 'MISSING_PASSWORD', status: 400 });
+  }
+
+  const clients = await getClientsImpl();
+  if (!clients?.auth || !clients?.authMod?.signInWithEmailAndPassword) {
+    throw new Error('Firebase Authentication SDK could not be loaded.');
+  }
+
+  const settings = await getCurrentSettingsSafe(clients);
+  if (settings.maintenanceMode) {
+    throw new AuthPolicyError(settings.maintenanceMessage || 'System is under maintenance.', {
+      code: 'MAINTENANCE_MODE',
+      status: 503,
+    });
+  }
+
+  const { auth, authMod } = clients;
+  await setAuthPersistencePreference(rememberMe, async () => clients);
+
+  const cred = await authMod.signInWithEmailAndPassword(auth, emailCheck.email, String(password));
+  const fbUser = await reloadFirebaseUserSafe(authMod, cred.user);
+  const syncRes = await syncAuthenticatedUserRecord(clients, fbUser, { loginMethod: 'password' });
+
+  return {
+    redirected: false,
+    ...syncRes,
+    emailVerified: Boolean(fbUser.emailVerified),
+    githubAccessToken: null,
+    tokenPermissions: emptyGitHubTokenPermissions('EMAIL_PASSWORD_SESSION'),
+  };
+}
+
+export async function resendVerificationEmailFirebase(getClientsImpl = getFirebaseClients) {
+  const clients = await getClientsImpl();
+  if (!clients?.auth || !clients?.authMod) {
+    throw new Error('Firebase Authentication SDK could not be loaded.');
+  }
+  const user = clients.auth.currentUser;
+  if (!user) {
+    throw new AuthPolicyError('Your session has ended. Please sign in again to resend the verification email.', {
+      code: 'NO_SIGNED_IN_USER',
+      status: 401,
+    });
+  }
+
+  await reloadFirebaseUserSafe(clients.authMod, user);
+  if (user.emailVerified === true) {
+    await syncEmailVerifiedToRtdb(clients, user);
+    return { alreadyVerified: true, sent: false, email: user.email || '' };
+  }
+
+  if (typeof clients.authMod.sendEmailVerification !== 'function') {
+    throw new Error('Email verification is unavailable in the loaded Firebase Auth SDK.');
+  }
+  await clients.authMod.sendEmailVerification(user, getEmailActionCodeSettings());
+  return { alreadyVerified: false, sent: true, email: user.email || '' };
+}
+
+async function syncEmailVerifiedToRtdb(clients, user) {
+  if (!clients?.db || !clients?.dbMod || !user?.uid) return;
+  const uid = user.uid;
+  const ts = Date.now();
+  await clients.dbMod.update(clients.dbMod.ref(clients.db, `users/${uid}/profile`), {
+    email: user.email || '',
+    emailVerified: true,
+    lastActivity: ts,
+  }).catch(() => {});
+  await clients.dbMod.set(clients.dbMod.ref(clients.db, `users/${uid}/status/emailVerified`), true).catch(() => {});
+}
+
+export async function refreshEmailVerificationStatusFirebase(getClientsImpl = getFirebaseClients) {
+  const clients = await getClientsImpl();
+  if (!clients?.auth || !clients?.authMod) {
+    throw new Error('Firebase Authentication SDK could not be loaded.');
+  }
+  const user = clients.auth.currentUser;
+  if (!user) {
+    return { signedIn: false, emailVerified: false, user: null, email: '' };
+  }
+  await reloadFirebaseUserSafe(clients.authMod, user);
+  const verified = Boolean(user.emailVerified);
+  if (verified) {
+    await syncEmailVerifiedToRtdb(clients, user);
+  }
+  return {
+    signedIn: true,
+    emailVerified: verified,
+    user,
+    email: user.email || '',
+  };
+}
+
+export async function changeAccountEmailFirebase(
+  { currentPassword = '', newEmail } = {},
+  getClientsImpl = getFirebaseClients,
+) {
+  const emailCheck = validateEmailFormat(newEmail);
+  if (!emailCheck.valid) {
+    throw new AuthPolicyError(emailCheck.message, { code: 'INVALID_EMAIL', status: 400 });
+  }
+  const clients = await getClientsImpl();
+  if (!clients?.auth || !clients?.authMod) {
+    throw new Error('Firebase Authentication SDK could not be loaded.');
+  }
+  const user = clients.auth.currentUser;
+  if (!user) {
+    throw new AuthPolicyError('Your session has ended. Sign in again to change your email.', {
+      code: 'NO_SIGNED_IN_USER',
+      status: 401,
+    });
+  }
+  const { authMod } = clients;
+  if (currentPassword && authMod.EmailAuthProvider?.credential && typeof authMod.reauthenticateWithCredential === 'function') {
+    const credential = authMod.EmailAuthProvider.credential(user.email || '', String(currentPassword));
+    await authMod.reauthenticateWithCredential(user, credential);
+  }
+
+  if (typeof authMod.verifyBeforeUpdateEmail === 'function') {
+    await authMod.verifyBeforeUpdateEmail(user, emailCheck.email, getEmailActionCodeSettings());
+  } else if (typeof authMod.updateEmail === 'function') {
+    await authMod.updateEmail(user, emailCheck.email);
+    if (typeof authMod.sendEmailVerification === 'function') {
+      await authMod.sendEmailVerification(user, getEmailActionCodeSettings());
+    }
+  } else {
+    throw new Error('Updating email address is unsupported by this Firebase Auth SDK.');
+  }
+  return { ok: true, pendingEmail: emailCheck.email };
+}
+
+export async function sendPasswordResetFirebase(email, getClientsImpl = getFirebaseClients) {
+  const emailCheck = validateEmailFormat(email);
+  if (!emailCheck.valid) {
+    throw new AuthPolicyError(emailCheck.message, { code: 'INVALID_EMAIL', status: 400 });
+  }
+  const clients = await getClientsImpl();
+  if (!clients?.auth || !clients?.authMod?.sendPasswordResetEmail) {
+    throw new Error('Firebase Authentication SDK could not be loaded.');
+  }
+  try {
+    await clients.authMod.sendPasswordResetEmail(clients.auth, emailCheck.email, getEmailActionCodeSettings());
+  } catch (err) {
+    // Do not disclose whether an account exists for auth/user-not-found
+    if (err?.code === 'auth/user-not-found') {
+      return { sent: true, email: emailCheck.email };
+    }
+    throw err;
+  }
+  return { sent: true, email: emailCheck.email };
+}
+
+export async function updateDisplayNameFirebase(fullName, getClientsImpl = getFirebaseClients) {
+  const cleanName = String(fullName || '').trim();
+  if (cleanName.length < 2) {
+    throw new AuthPolicyError('Display name must be at least 2 characters.', {
+      code: 'INVALID_DISPLAY_NAME',
+      status: 400,
+    });
+  }
+  const clients = await getClientsImpl();
+  const user = clients?.auth?.currentUser;
+  if (!user) {
+    throw new AuthPolicyError('Sign in required to update your profile.', { code: 'NO_SIGNED_IN_USER', status: 401 });
+  }
+  if (typeof clients.authMod?.updateProfile === 'function') {
+    await clients.authMod.updateProfile(user, { displayName: cleanName });
+  }
+  if (clients.db && clients.dbMod) {
+    await clients.dbMod.update(clients.dbMod.ref(clients.db, `users/${user.uid}/profile`), {
+      displayName: cleanName,
+      lastActivity: Date.now(),
+    }).catch(() => {});
+  }
+  return { ok: true, displayName: cleanName };
+}
+
+export async function changePasswordWithReauthFirebase(
+  { currentPassword, newPassword } = {},
+  getClientsImpl = getFirebaseClients,
+) {
+  if (!String(currentPassword || '')) {
+    throw new AuthPolicyError('Current password is required.', { code: 'MISSING_CURRENT_PASSWORD', status: 400 });
+  }
+  const pwCheck = evaluatePasswordStrength(newPassword);
+  if (!pwCheck.valid) {
+    throw new AuthPolicyError('New password must be at least 8 characters and include uppercase, lowercase, and a number.', {
+      code: 'WEAK_PASSWORD',
+      status: 400,
+    });
+  }
+  const clients = await getClientsImpl();
+  if (!clients?.auth || !clients?.authMod) {
+    throw new Error('Firebase Authentication SDK could not be loaded.');
+  }
+  const user = clients.auth.currentUser;
+  if (!user) {
+    throw new AuthPolicyError('Your session has expired. Please sign in again.', {
+      code: 'NO_SIGNED_IN_USER',
+      status: 401,
+    });
+  }
+  const hasPasswordProvider = Boolean(user.providerData?.some((p) => p.providerId === 'password'));
+  if (!hasPasswordProvider) {
+    throw new AuthPolicyError('Password change is only available for Email/Password accounts. Use "Send Password Reset Email" if needed.', {
+      code: 'NO_PASSWORD_PROVIDER',
+      status: 400,
+    });
+  }
+
+  const credential = clients.authMod.EmailAuthProvider.credential(user.email || '', String(currentPassword));
+  await clients.authMod.reauthenticateWithCredential(user, credential);
+  await clients.authMod.updatePassword(user, String(newPassword));
+  return { ok: true };
+}
+
+export async function requireVerifiedEmailSession(getClientsImpl = getFirebaseClients) {
+  const clients = await getClientsImpl();
+  const user = clients?.auth?.currentUser;
+  if (!user) {
+    return { status: 'unauthenticated', emailVerified: false, user: null };
+  }
+  try {
+    await reloadFirebaseUserSafe(clients.authMod, user);
+  } catch (err) {
+    const code = String(err?.code || '');
+    if (code === 'auth/user-token-expired' || code === 'auth/user-disabled') {
+      return { status: 'session_expired', emailVerified: false, user: null, error: err };
+    }
+  }
+  if (user.emailVerified === true) {
+    await syncEmailVerifiedToRtdb(clients, user);
+    return { status: 'verified', emailVerified: true, user };
+  }
+  return { status: 'unverified', emailVerified: false, user };
+}
+
+export function evaluateEmailGateAccess({
+  demoMode = false,
+  allowDemo = false,
+  sessionCheck = null,
+  hasStandaloneClassicToken = false,
+  operation = 'this operation',
+} = {}) {
+  if (demoMode) {
+    return allowDemo
+      ? { allowed: true, reason: 'DEMO_ALLOWED', operation }
+      : { allowed: false, reason: 'DEMO_BLOCKED', operation };
+  }
+  if (sessionCheck?.status === 'session_expired') {
+    return { allowed: false, reason: 'SESSION_EXPIRED', operation };
+  }
+  if (sessionCheck?.status === 'verified' && sessionCheck?.emailVerified === true) {
+    return { allowed: true, reason: 'EMAIL_VERIFIED', operation };
+  }
+  if (sessionCheck?.status === 'unverified') {
+    return { allowed: false, reason: 'EMAIL_UNVERIFIED', operation };
+  }
+  if (hasStandaloneClassicToken) {
+    return { allowed: true, reason: 'CLASSIC_TOKEN_STANDALONE', operation };
+  }
+  return { allowed: false, reason: 'UNAUTHENTICATED', operation };
+}
+
+export async function syncFirebaseSessionIfSignedIn(getClientsImpl = getFirebaseClients) {
+  const clients = await getClientsImpl();
   const user = clients?.auth?.currentUser;
   if (!user) return null;
   try {
+    await reloadFirebaseUserSafe(clients.authMod, user);
     const providerIds = (user.providerData || []).map((p) => p.providerId);
-    const loginMethod = providerIds.includes('github.com') ? 'github_oauth' : 'google';
+    const loginMethod = providerIds.includes('github.com')
+      ? 'github_oauth'
+      : providerIds.includes('google.com')
+        ? 'google'
+        : providerIds.includes('password')
+          ? 'password'
+          : 'google';
     const syncRes = await syncAuthenticatedUserRecord(clients, user, { loginMethod });
     return {
       ...syncRes,
+      emailVerified: Boolean(user.emailVerified),
       githubAccessToken: null,
       tokenPermissions: emptyGitHubTokenPermissions(
-        loginMethod === 'github_oauth' ? 'SESSION_RELOADED_NO_OAUTH_TOKEN' : 'GOOGLE_ONLY_SESSION',
+        loginMethod === 'github_oauth'
+          ? 'SESSION_RELOADED_NO_OAUTH_TOKEN'
+          : loginMethod === 'password'
+            ? 'EMAIL_PASSWORD_SESSION'
+            : 'GOOGLE_ONLY_SESSION',
       ),
     };
   } catch (err) {
+    const code = String(err?.code || '');
+    if (code === 'auth/user-token-expired' || code === 'auth/user-disabled') {
+      await clients.authMod?.signOut?.(clients.auth).catch(() => {});
+      return { sessionExpired: true, error: err };
+    }
     return { error: err };
   }
 }
 
-export async function signOutFirebaseUser() {
-  const clients = await getFirebaseClients();
+export async function signOutFirebaseUser(getClientsImpl = getFirebaseClients) {
+  const clients = await getClientsImpl();
   if (clients?.auth && clients?.authMod?.signOut) {
     await clients.authMod.signOut(clients.auth).catch(() => {});
   }

@@ -22,7 +22,7 @@ const ROOT_ASSETS = [
   'pwa-maskable-512x512.png',
 ];
 
-const ASSET_DIRS = ['admin', 'css', 'js', 'public'];
+const ASSET_DIRS = ['admin', 'verify-email', 'css', 'js', 'public'];
 const TEMPLATE_FILES = ['template/build-apk.yml'];
 
 function copyFileSafe(relPath) {
@@ -94,6 +94,7 @@ function verifyDist() {
   for (const [htmlRel, baseDir] of [
     ['index.html', ''],
     ['admin/index.html', 'admin'],
+    ['verify-email/index.html', 'verify-email'],
   ]) {
     const htmlPath = path.join(DIST_DIR, htmlRel);
     if (!fs.existsSync(htmlPath)) {

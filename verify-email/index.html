@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="theme-color" content="#6d28d9" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="referrer" content="no-referrer" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com https://apis.google.com https://www.google.com https://*.firebaseio.com https://*.firebasedatabase.app; style-src 'self'; img-src 'self' data: blob: https://avatars.githubusercontent.com https://lh3.googleusercontent.com; frame-src https://golden-ripsaw-449503-c9.firebaseapp.com https://accounts.google.com https://www.google.com https://*.firebaseio.com https://*.firebasedatabase.app; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebasedatabase.app wss://*.firebasedatabase.app https://golden-ripsaw-449503-c9.firebaseapp.com https://accounts.google.com; object-src 'none'; base-uri 'none'; form-action 'self'" />
+  <title>Verify Email — BD Tool</title>
+  <link rel="icon" type="image/svg+xml" href="../favicon.svg" />
+  <link rel="stylesheet" href="../css/styles.css?v=18" />
+  <script type="module" src="../js/verify-email.js?v=18"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="../" class="brand admin-brand-link" title="Back to BD Tool">
+        <svg class="brand-mark" viewBox="0 0 64 64" width="26" height="26" fill="none" aria-hidden="true">
+          <rect width="64" height="64" rx="15" fill="currentColor" opacity="0.14"/>
+          <path d="M21 15H15.5A2.5 2.5 0 0 0 13 17.5V46.5A2.5 2.5 0 0 0 15.5 49H21" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M43 15H48.5A2.5 2.5 0 0 1 51 17.5V46.5A2.5 2.5 0 0 1 48.5 49H43" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M25.5 24.5L32 18L38.5 24.5" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M21.5 27H27.2C29.8 27 31.4 28.3 31.4 30.4C31.4 31.8 30.6 32.9 29.3 33.4C30.9 33.9 31.9 35.2 31.9 37C31.9 39.4 30 41 27 41H21.5V27ZM24.9 32.5H26.9C28 32.5 28.6 31.9 28.6 31C28.6 30.1 28 29.6 26.9 29.6H24.9V32.5ZM24.9 38.3H27C28.2 38.3 28.9 37.7 28.9 36.6C28.9 35.6 28.2 35 27 35H24.9V38.3Z" fill="currentColor"/>
+          <path d="M33.8 30.5H37.8C41.4 30.5 43.6 32.7 43.6 36.2C43.6 39.8 41.4 42 37.8 42H33.8V30.5ZM37.1 39.2H37.7C39.6 39.2 40.5 38.1 40.5 36.2C40.5 34.4 39.6 33.3 37.7 33.3H37.1V39.2Z" fill="currentColor" fill-opacity="0.88"/>
+        </svg>
+        <span class="brand-name">BD Tool</span>
+        <span class="brand-compact" aria-hidden="true">BDTOOL</span>
+      </a>
+    </div>
+  </header>
+
+  <main class="container">
+    <section id="veProcessing" class="auth-flow-wrap anim-enter" aria-live="polite">
+      <div class="card auth-card auth-flow-card">
+        <div class="auth-hero-icon" aria-hidden="true">
+          <span class="mini-spinner"></span>
+        </div>
+        <div class="auth-flow-center">
+          <h1>Checking Email Verification</h1>
+          <p class="muted">Reloading your Firebase Authentication account status…</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="veSuccess" class="auth-flow-wrap anim-enter" hidden>
+      <div class="card auth-card auth-flow-card">
+        <div class="auth-hero-icon is-success" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path class="svg-check-draw" d="M20 6 9 17l-5-5"/>
+          </svg>
+        </div>
+        <div class="auth-flow-center">
+          <span class="status-tag ok">EMAIL VERIFIED</span>
+          <h1>Email Verified Successfully</h1>
+          <p class="muted">Your email verification is confirmed. You can now return to your BD Tool dashboard.</p>
+          <div id="veSuccessEmail" class="auth-email-pill mono-text"></div>
+          <p id="veCountdown" class="hint"></p>
+        </div>
+        <a id="veContinueLink" href="../" class="btn btn-primary btn-block">Continue to Dashboard</a>
+      </div>
+    </section>
+
+    <section id="vePendingOrError" class="auth-flow-wrap anim-enter" hidden>
+      <div class="card auth-card auth-flow-card">
+        <div id="veStateIcon" class="auth-hero-icon is-warn" aria-hidden="true">
+          <svg class="svg-envelope-float" viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="5" width="18" height="14" rx="2.5"/>
+            <path d="m3 7 9 6 9-6"/>
+          </svg>
+        </div>
+        <div class="auth-flow-center">
+          <span id="veStateBadge" class="status-tag warn">Verification Pending</span>
+          <h1 id="veStateTitle">Email Not Verified Yet</h1>
+          <p id="veStateDesc" class="muted">Open the link in your inbox, or refresh your verification status below.</p>
+          <div id="veStateEmail" class="auth-email-pill mono-text" hidden></div>
+        </div>
+        <div id="veFeedbackBox" class="auth-diag-box" role="status" hidden></div>
+        <div class="kit-tool-stack">
+          <button id="veRefreshBtn" class="btn btn-primary btn-block" type="button">Verify / Refresh Status</button>
+          <button id="veResendBtn" class="btn btn-outline btn-block" type="button">Resend Verification Email</button>
+          <a href="../" class="btn btn-outline btn-block">Go to Login / Studio</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <span>© BD Tool — Developed by MD APON</span>
+  </footer>
+</body>
+</html>

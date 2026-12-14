@@ -11,7 +11,7 @@
     "verify:dist": "node scripts/build.mjs --verify-only",
     "lint": "node --check server.js && node --check scripts/build.mjs && npm run check",
     "test": "node --test tests/*.test.mjs",
-    "check": "node --check js/app.js && node --check js/admin.js && node --check js/github.js && node --check js/android.js && node --check js/validate.js && node --check js/i18n.js && node --check js/studio-kit.js && node --check js/firebase-config.js && node --check js/firebase-auth.js && node --check js/firebase-stats.js"
+    "check": "node --check js/app.js && node --check js/admin.js && node --check js/verify-email.js && node --check js/github.js && node --check js/android.js && node --check js/validate.js && node --check js/i18n.js && node --check js/studio-kit.js && node --check js/firebase-config.js && node --check js/firebase-auth.js && node --check js/firebase-stats.js"
   },
   "license": "MIT",
   "dependencies": {
